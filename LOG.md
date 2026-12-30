@@ -43,3 +43,7 @@ Major and medium changes, newest at the bottom.
 - Controls: stations without any NOAA data, and the old models without any stations. If the stations-only control wins, the NOAA grid is not helping.
 - Same station rule as before: leave out stations listed more than 100 m off USGS terrain.
 - PRISM uses these same stations, so it is not an independent judge of models that use stations.
+- Change before scoring: station heights are now checked against public 30 m terrain tiles, because the USGS service slowed to 12-23 seconds per station. On 437 stations with both, the median difference is 1.5 m and the same 31 bad stations are flagged, plus one borderline case.
+- Bug fixed before scoring: the share of higher land was ranked in 50 m steps, which is too coarse on plains (wrong at 37 of 300 stations, by up to 0.37). It is now an exact count.
+- Fix before scoring: the ocean floor counted as land near the coast. The ocean is now at sea level.
+- All checks pass, including leakage: adding 50 C to hidden stations does not move their predictions.

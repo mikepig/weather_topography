@@ -40,8 +40,8 @@ def describe(c, t, lon, lat, z):
 def station_table():
     """One row per station and month, with everything the models need."""
     st = pd.read_csv(DATA / "stations.csv").merge(
-        pd.read_csv(DATA / "station_terrain.csv")[["STATION", "USGS_ELEV"]], on="STATION", validate="m:1")
-    st = st[st.TAVG.notna() & ((st.ELEVATION - st.USGS_ELEV).abs() <= MAX_ELEVATION_ERROR)]
+        pd.read_csv(DATA / "station_terrain.csv")[["STATION", "TERRAIN"]], on="STATION", validate="m:1")
+    st = st[st.TAVG.notna() & ((st.ELEVATION - st.TERRAIN).abs() <= MAX_ELEVATION_ERROR)]
     sites = st.drop_duplicates("STATION")[["STATION", "LONGITUDE", "LATITUDE", "ELEVATION"]].reset_index(drop=True)
     lon, lat, z = (sites[k].values.astype(float) for k in ("LONGITUDE", "LATITUDE", "ELEVATION"))
     c = models.Coarse()

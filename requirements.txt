@@ -9,4 +9,6 @@ netcdf4
 requests
 pyproj
 rasterio
-pykrige
+scikit-learn
+joblib
+pillow

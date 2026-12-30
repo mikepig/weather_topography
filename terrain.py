@@ -6,7 +6,6 @@ from scipy import ndimage
 from config import DATA
 
 KM_PER_DEGREE = 111.2
-STEP = 50  # m between height levels when ranking a point against its surroundings
 
 
 class Terrain:
@@ -30,24 +29,26 @@ class Terrain:
             out[width == n] = f(a[width == n], n, axis=1, mode="nearest")
         return out
 
+    def cell(self, lon, lat):
+        """Row and column of the cell that holds each point."""
+        return (np.clip(np.round((lat - self.lat[0]) / (self.lat[1] - self.lat[0])).astype(int), 0, len(self.lat) - 1),
+                np.clip(np.round((lon - self.lon[0]) / (self.lon[1] - self.lon[0])).astype(int), 0, len(self.lon) - 1))
+
     def pick(self, a, lon, lat):
         """Value of the cell that holds each point."""
-        i = np.clip(np.round((lat - self.lat[0]) / (self.lat[1] - self.lat[0])).astype(int), 0, len(self.lat) - 1)
-        j = np.clip(np.round((lon - self.lon[0]) / (self.lon[1] - self.lon[0])).astype(int), 0, len(self.lon) - 1)
-        return a[i, j].astype(float)
+        return a[self.cell(lon, lat)].astype(float)
 
-    def share_higher(self, lon, lat, z, km=30):
+    def share_higher(self, lon, lat, z, km=30, chunk=1000):
         """Share of the surrounding land that is higher than the point: 1 in a pit, 0 on a peak."""
-        levels = np.arange(np.floor(z.min() / STEP) * STEP, z.max() + 2 * STEP, STEP)
-        k = np.floor((z - levels[0]) / STEP).astype(int)
-        out, below = np.empty(len(z)), None
-        for n, level in enumerate(levels):
-            here = self.pick(self.window((self.z > level).astype("float32"), km), lon, lat)
-            m = k == n - 1
-            if m.any():
-                w = (z[m] - levels[n - 1]) / STEP
-                out[m] = (1 - w) * below[m] + w * here[m]
-            below = here
+        i, j = self.cell(lon, lat)
+        h, half = round(km / self.km / 2), np.round(km / self.km_x / 2).astype(int)[i]
+        out = np.empty(len(z))
+        for w in np.unique(half):
+            di, dj = (g.ravel() for g in np.mgrid[-h:h + 1, -w:w + 1])
+            for n in np.array_split(np.flatnonzero(half == w), max(1, (half == w).sum() // chunk)):
+                rows = np.clip(i[n, None] + di, 0, self.z.shape[0] - 1)
+                cols = np.clip(j[n, None] + dj, 0, self.z.shape[1] - 1)
+                out[n] = (self.z[rows, cols] > z[n, None]).mean(axis=1)
         return out
 
     def features(self, lon, lat, z):

@@ -3,7 +3,7 @@
 NARR      coarse NOAA grid, 32 km, monthly means: temperature, snow, wind, sunlight and more
 ETOPO     NOAA terrain, 15 arc-seconds (about 450 m)
 STATIONS  NOAA Global Summary of the Month, monthly mean temperature
-USGS      30 m terrain height at each station, to check the station records
+TILES     30 m terrain height at each station, to check the station records
 PRISM     fine reference grid, 800 m, for the test year only
 """
 import io
@@ -17,6 +17,7 @@ import pandas as pd
 import rasterio
 import requests
 import xarray as xr
+from PIL import Image
 
 from config import AREA, DATA, TEST_YEAR, YEARS
 
@@ -26,7 +27,7 @@ ETOPO = ("https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/15s/"
 PRISM = "https://services.nacse.org/prism/data/get/us/800m/tmean/"
 GHCN = "https://noaa-ghcn-pds.s3.amazonaws.com/"
 GSOM = "https://www.ncei.noaa.gov/access/services/data/v1"
-USGS = "/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/{0}/USGS_1_{0}.tif"
+TILES = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/"
 
 SOUTH, NORTH, WEST, EAST = AREA
 # Extra NARR fields that may explain trapped cold air.
@@ -82,6 +83,18 @@ class RemoteFile(io.RawIOBase):
         return True
 
 
+def patient(f, tries=10, wait=20):
+    """Call f, and try again when a public server is down for a moment."""
+    for attempt in range(tries):
+        try:
+            return f()
+        except (OSError, RuntimeError) as err:  # RuntimeError: broken netCDF transfer
+            print("  waiting:", str(err)[:150], flush=True)
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 def open_remote(url):
     """Open a remote netCDF file and read only the parts that are used."""
     return xr.open_dataset(io.BufferedReader(RemoteFile(url), 2**20), engine="h5netcdf")
@@ -128,9 +141,11 @@ def etopo():
     for top in (45, 60):
         row = []
         for left in (135, 120, 105):
-            z = xr.open_dataset(ETOPO.format(f"N{top}W{left}")).z
-            z = z.sel(lat=slice(SOUTH - .5, NORTH + .5), lon=slice(WEST - .5, EAST + .5))
-            parts = [z.isel(lat=slice(i, i + 600)).load() for i in range(0, z.sizes["lat"], 600)]
+            def piece(i=None):
+                with xr.open_dataset(ETOPO.format(f"N{top}W{left}")) as ds:
+                    z = ds.z.sel(lat=slice(SOUTH - .5, NORTH + .5), lon=slice(WEST - .5, EAST + .5))
+                    return z.sizes["lat"] if i is None else z.isel(lat=slice(i, i + 600)).load()
+            parts = [patient(lambda: piece(i)) for i in range(0, patient(piece), 600)]
             row.append(xr.concat(parts, "lat"))
             print("  ETOPO", top, left, row[-1].shape, flush=True)
         rows.append(xr.concat(row, "lon"))
@@ -167,26 +182,26 @@ def stations():
 
 
 def station_terrain():
-    """USGS terrain height at each station, to catch wrong station records."""
+    """Terrain height at each station from public 30 m tiles, to catch wrong station records."""
+    session = requests.Session()
+    session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))
+
+    def height(row, zoom=12):
+        n = 2**zoom * 256  # pixels around the world
+        x = (row.LONGITUDE + 180) / 360 * n
+        y = (1 - np.arcsinh(np.tan(np.radians(row.LATITUDE))) / np.pi) / 2 * n
+
+        def get():
+            r = session.get(f"{TILES}{zoom}/{int(x // 256)}/{int(y // 256)}.png", timeout=60)
+            r.raise_for_status()
+            return r.content
+        red, green, blue = Image.open(io.BytesIO(patient(get))).convert("RGB").getpixel((int(x % 256), int(y % 256)))
+        return red * 256 + green + blue / 256 - 32768
+
     st = pd.read_csv(DATA / "stations.csv").drop_duplicates("STATION")
-    st["tile"] = [f"n{int(np.ceil(la)):02d}w{int(np.ceil(-lo)):03d}" for la, lo in zip(st.LATITUDE, st.LONGITUDE)]
-
-    def heights(group):
-        tile, g = group
-        for attempt in range(5):
-            try:
-                with rasterio.open(USGS.format(tile)) as src:
-                    v = [float(x[0]) for x in src.sample(zip(g.LONGITUDE, g.LATITUDE))]
-                return pd.Series(v, index=g.index)
-            except rasterio.errors.RasterioIOError as err:
-                last = err
-                time.sleep(5)
-        raise OSError(f"{tile}: {last}")
-
-    with ThreadPoolExecutor(8) as pool:
-        st["USGS_ELEV"] = pd.concat(pool.map(heights, st.groupby("tile")))
-    st.loc[st.USGS_ELEV < -1000, "USGS_ELEV"] = np.nan  # no terrain value
-    st[["STATION", "ELEVATION", "USGS_ELEV"]].to_csv(DATA / "station_terrain.csv", index=False)
+    with ThreadPoolExecutor(12) as pool:
+        st["TERRAIN"] = list(pool.map(height, st.itertuples()))
+    st[["STATION", "ELEVATION", "TERRAIN"]].round(1).to_csv(DATA / "station_terrain.csv", index=False)
 
 
 def prism():
@@ -222,13 +237,5 @@ if __name__ == "__main__":
         if (DATA / done).exists():
             print(step.__name__, "already there")
             continue
-        for attempt in range(3):  # the public servers sometimes fail for a moment
-            print(step.__name__, "...", flush=True)
-            try:
-                step()
-                break
-            except OSError as err:
-                print(" failed:", str(err)[:200], flush=True)
-                if attempt == 2:
-                    raise
-                time.sleep(30)
+        print(step.__name__, "...", flush=True)
+        patient(step, tries=3, wait=30)
