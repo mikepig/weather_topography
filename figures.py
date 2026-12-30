@@ -42,7 +42,7 @@ def maps(model, region="UT", months=(1, 7)):
         ax.set_title(title)
     for ax in axes[-1]:
         ax.set_xlabel("Longitude (°E)")
-        ax.set_xticks(np.arange(np.ceil(lon.min()) + 1, lon.max() - 0.5))
+        ax.set_xticks(np.arange(np.ceil(lon.min()), lon.max() - 0.5))
     return fig
 
 
