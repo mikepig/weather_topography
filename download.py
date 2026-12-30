@@ -4,13 +4,14 @@ NARR      coarse NOAA grid, 32 km, monthly mean 2 m and pressure-level temperatu
 ETOPO     NOAA terrain, 1 arc-minute (about 1 mile). This is the target grid.
 PRISM     fine reference grid, 800 m, monthly mean temperature
 STATIONS  NOAA Global Summary of the Month, monthly mean temperature
+USGS      terrain height at each station, to check the station records
 """
 import io
 import os
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
-import fsspec
 import numpy as np
 import pandas as pd
 import rasterio
@@ -25,12 +26,61 @@ ETOPO = ("https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/60s/"
 PRISM = "https://services.nacse.org/prism/data/get/us/800m/tmean/"
 GHCN = "https://noaa-ghcn-pds.s3.amazonaws.com/"
 GSOM = "https://www.ncei.noaa.gov/access/services/data/v1"
+USGS = "https://epqs.nationalmap.gov/v1/json"
+
+
+class RemoteFile(io.RawIOBase):
+    """Read parts of a file on the web, in large blocks, with timeouts and retries."""
+
+    BLOCK = 2**24
+
+    def __init__(self, url):
+        self.url, self.pos, self.blocks = url, 0, {}
+        r = requests.head(url, timeout=180)
+        r.raise_for_status()
+        self.size = int(r.headers["Content-Length"])
+
+    def _block(self, i):
+        if i not in self.blocks:
+            first, last = i * self.BLOCK, min((i + 1) * self.BLOCK, self.size) - 1
+            for attempt in range(5):
+                try:
+                    r = requests.get(self.url, headers={"Range": f"bytes={first}-{last}"}, timeout=180)
+                    r.raise_for_status()
+                    if len(r.content) == last - first + 1:
+                        break
+                except requests.RequestException:
+                    pass
+                time.sleep(5)
+            else:
+                raise OSError(f"could not read {self.url}")
+            self.blocks[i] = r.content
+        return self.blocks[i]
+
+    def readinto(self, buffer):
+        i, start = divmod(self.pos, self.BLOCK)
+        data = self._block(i)[start:start + len(buffer)] if self.pos < self.size else b""
+        buffer[:len(data)] = data
+        self.pos += len(data)
+        return len(data)
+
+    def seek(self, offset, whence=0):
+        self.pos = offset + (0, self.pos, self.size)[whence]
+        return self.pos
+
+    def tell(self):
+        return self.pos
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
 
 
 def open_remote(url):
     """Open a remote netCDF file and read only the parts that are used."""
-    fs = fsspec.filesystem("https", client_kwargs={"trust_env": True})
-    return xr.open_dataset(fs.open(url, block_size=2**20), engine="h5netcdf")
+    return xr.open_dataset(io.BufferedReader(RemoteFile(url), 2**20), engine="h5netcdf")
 
 
 def narr():
@@ -71,7 +121,10 @@ def etopo():
 
 
 def prism():
-    """Each month is a 50 MB file for the whole US. Crop it, then delete it."""
+    """Each month is a 50 MB file for the whole US. Crop it, then delete it.
+
+    PRISM allows two downloads of the same file per day.
+    """
     crops = {name: [] for name in REGIONS}
     for month in range(1, 13):
         r = requests.get(f"{PRISM}{YEAR}{month:02d}", timeout=600)
@@ -114,10 +167,23 @@ def stations():
     pd.concat(parts).to_csv(DATA / "stations.csv", index=False)
 
 
+def station_terrain():
+    """USGS terrain height at each station, to catch wrong station records."""
+    def height(row):
+        r = requests.get(USGS, timeout=60, params=dict(x=row.LONGITUDE, y=row.LATITUDE, units="Meters", wkid=4326))
+        r.raise_for_status()
+        return float(r.json()["value"])
+
+    st = pd.read_csv(DATA / "stations.csv").drop_duplicates("STATION")
+    with ThreadPoolExecutor(6) as pool:
+        st["USGS_ELEV"] = list(pool.map(height, st.itertuples()))
+    st[["STATION", "ELEVATION", "USGS_ELEV"]].to_csv(DATA / "station_terrain.csv", index=False)
+
+
 if __name__ == "__main__":
-    DATA.mkdir(exist_ok=True)
-    for step, done in [(stations, "stations.csv"), (etopo, f"etopo_{list(REGIONS)[-1]}.nc"),
-                       (narr, "narr.nc"), (prism, f"prism_{list(REGIONS)[-1]}.nc")]:
+    DATA.mkdir(parents=True, exist_ok=True)
+    for step, done in [(stations, "stations.csv"), (station_terrain, "station_terrain.csv"),
+                       (etopo, f"etopo_{list(REGIONS)[-1]}.nc"), (narr, "narr.nc"), (prism, f"prism_{list(REGIONS)[-1]}.nc")]:
         if (DATA / done).exists():
             print(step.__name__, "already there")
             continue

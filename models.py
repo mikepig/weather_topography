@@ -12,7 +12,8 @@ from scipy.interpolate import RegularGridInterpolator
 from config import DATA
 
 # Monthly lapse rates in deg C per km, Jan..Dec.
-# Kunkel (1989), used in MicroMet (Liston and Elder 2006, doi:10.1175/JHM486.1)
+# Kunkel (1989) and MicroMet (Liston and Elder 2006, doi:10.1175/JHM486.1),
+# values as printed in Table 2 of Gao et al. (2012, doi:10.5194/hess-16-4661-2012).
 MONTHLY_LAPSE = [4.4, 5.9, 7.1, 7.8, 8.1, 8.2, 8.1, 8.1, 7.7, 6.8, 5.5, 4.7]
 FIXED_LAPSE = 6.5
 
@@ -49,10 +50,13 @@ class Coarse:
         dz = zb - np.nanmean(zb, axis=(-2, -1), keepdims=True)
         dt = tb - np.nanmean(tb, axis=(-2, -1), keepdims=True)
         szz, stt, szt = (np.nansum(a, axis=(-2, -1)) for a in (dz * dz, dt * dt, dz * dt))
-        return szt / szz, szt**2 / (szz * stt)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            slope, r2 = szt / szz, szt**2 / (szz * stt)
+        flat = (szz == 0) | (stt == 0)  # such as open ocean: no height signal, no correction
+        return np.where(flat, 0, slope), np.where(flat, 0, r2)
 
     def free_air(self, month, lon, lat, z):
-        """Pressure-level temperature at height z, linear between levels."""
+        """Pressure-level temperature at height z, linear between levels and past the lowest one."""
         t = self.at(self.ds.t_lev.values[month - 1].astype(float), lon, lat)
         h = self.at(self.ds.z_lev.values[month - 1].astype(float), lon, lat)
         k = np.clip((h < z).sum(axis=0), 1, len(h) - 1)  # first level above z

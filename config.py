@@ -10,5 +10,8 @@ REGIONS = {
     "CA": (36, 39, -121, -117),  # Sierra Nevada
 }
 
-DATA = Path(__file__).parent / "data"
+# Drop stations whose listed elevation is further than this from USGS terrain (m).
+MAX_ELEVATION_ERROR = 100
+
+DATA = Path(__file__).parent / "data" / str(YEAR)  # one folder per year, so years never mix
 RESULTS = Path(__file__).parent / "results"
