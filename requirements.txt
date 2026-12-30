@@ -1,0 +1,14 @@
+numpy
+pandas
+scipy
+matplotlib
+xarray
+h5netcdf
+h5py
+netcdf4
+fsspec
+aiohttp
+requests
+pyproj
+rasterio
+pykrige
