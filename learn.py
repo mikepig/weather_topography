@@ -1,16 +1,15 @@
 """Models that learn from weather stations.
 
 redcapp        existing method for valley cold air (Cao et al. 2017, doi:10.5194/gmd-10-2905-2017)
-Trees          our terrain correction: learns the error of a physical model from land shape and weather
-StationField   Gaussian process (kriging) that spreads station errors to nearby places of similar height
+StationField   kriging that spreads station readings to places nearby, at a similar height,
+               and in a similar spot (valley, slope or summit)
+trees          boosted trees that learn what the station field gets wrong
 """
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
 from scipy.optimize import least_squares, minimize
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-
-# --- REDCAPP -------------------------------------------------------------------
 
 def redcapp(p, share_higher, relief, free_air, surface_effect):
     """Pressure-level temperature plus part of the coarse surface effect, more of it in valleys.
@@ -26,68 +25,67 @@ def fit_redcapp(observed, *inputs):
     return least_squares(lambda p: redcapp(p, *inputs) - observed, (0.8, 400), bounds=((0, 1), (5, 1e4))).x
 
 
-# --- terrain correction ----------------------------------------------------------
+def trees():
+    """Other settings were tried on the development years. None was clearly better."""
+    return HistGradientBoostingRegressor(learning_rate=0.05, max_iter=400, max_leaf_nodes=15,
+                                         min_samples_leaf=200, l2_regularization=10, random_state=0)
 
-def trees(**settings):
-    """Boosted trees. The defaults were chosen on the development years."""
-    return HistGradientBoostingRegressor(**{**dict(
-        learning_rate=0.05, max_iter=400, max_leaf_nodes=15, min_samples_leaf=200,
-        l2_regularization=10, random_state=0), **settings})
-
-
-# --- station field ---------------------------------------------------------------
 
 class StationField:
-    """Gaussian process on station errors for one month.
+    """Kriging of one month of station readings. The mean is a straight line in height.
 
-    Covariance: a wide part, a local part that fades with distance and height difference,
-    a part that lets the error change with height differently from place to place, and noise.
+    Points have columns x km, y km, z m and, optionally, the share of nearby land that is higher.
+    Covariance = wide part + local part + place-to-place change of the height effect + noise.
     """
 
-    START = np.log([1.0, 400, 1.0, 60, 400, 0.5, 300, 0.7])
-    # sd wide, km wide, sd local, km local, m local, sd per km of height, km for that, noise sd
+    NAMES = ("wide_sd", "wide_km", "local_sd", "local_km", "local_m", "slope_sd", "slope_km", "noise_sd", "local_share")
+    START = np.log([1.0, 400, 1.0, 60, 400, 0.5, 300, 0.7, 1.0])
 
     def __init__(self, theta=None):
         self.theta = self.START if theta is None else theta
 
     @staticmethod
-    def _cov(theta, a, b):
-        s1, l1, s2, l2, h2, s3, l3, _ = np.exp(theta)
-        d = np.hypot(a[:, None, 0] - b[None, :, 0], a[:, None, 1] - b[None, :, 1])
-        dz = np.abs(a[:, None, 2] - b[None, :, 2])
-        zz = (a[:, None, 2] - 1500) / 1000 * (b[None, :, 2] - 1500) / 1000
-        return s1**2 * np.exp(-d / l1) + s2**2 * np.exp(-d / l2 - dz / h2) + s3**2 * zz * np.exp(-d / l3)
+    def cov(theta, a, b):
+        p = dict(zip(StationField.NAMES, np.exp(theta)))
+        km = np.sqrt((a[:, None, 0] - b[None, :, 0])**2 + (a[:, None, 1] - b[None, :, 1])**2)
+        local = km / p["local_km"] + np.abs(a[:, None, 2] - b[None, :, 2]) / p["local_m"]
+        if a.shape[1] > 3:
+            local += np.abs(a[:, None, 3] - b[None, :, 3]) / p["local_share"]
+        height = (a[:, None, 2] - 1500) / 1000 * (b[None, :, 2] - 1500) / 1000
+        return (p["wide_sd"]**2 * np.exp(-km / p["wide_km"]) + p["local_sd"]**2 * np.exp(-local)
+                + p["slope_sd"]**2 * height * np.exp(-km / p["slope_km"]))
 
-    def tune(self, points, errors):
-        """Fit the covariance by maximum likelihood. errors: one row per month, no gaps."""
+    def noisy_cov(self, theta, a):
+        return self.cov(theta, a, a) + np.exp(2 * theta[self.NAMES.index("noise_sd")]) * np.eye(len(a))
+
+    @staticmethod
+    def line(p):
+        return np.column_stack([np.ones(len(p)), (p[:, 2] - 1500) / 1000])
+
+    def tune(self, points, readings):
+        """Fit the covariance by maximum likelihood. readings: one row per month, no gaps."""
+        x = self.line(points)
+        e = readings - (x @ np.linalg.lstsq(x, readings.T, rcond=None)[0]).T
+
         def cost(theta):
-            k = self._cov(theta, points, points) + np.exp(2 * theta[-1]) * np.eye(len(points))
             try:
-                c = cho_factor(k, lower=True)
+                c = cho_factor(self.noisy_cov(theta, points), lower=True)
             except np.linalg.LinAlgError:
                 return 1e10
-            fit = (errors * cho_solve(c, errors.T).T).sum()
-            prior = ((theta - self.START)**2).sum() / 4  # keeps weakly known values sensible
-            return 0.5 * fit + len(errors) * np.log(np.diag(c[0])).sum() + 0.5 * prior
+            misfit = (e * cho_solve(c, e.T).T).sum() / 2 + len(e) * np.log(np.diag(c[0])).sum()
+            return misfit + ((theta - self.START)**2).sum() / 8  # keeps poorly known values sensible
         self.theta = minimize(cost, self.START, method="L-BFGS-B", options=dict(maxiter=60)).x
         return self
 
-    def fit(self, points, error):
-        """points: x km, y km, z m. The mean is a line in height, fitted by least squares."""
+    def fit(self, points, reading):
         self.points = points
-        self.factor = cho_factor(self._cov(self.theta, points, points)
-                                 + np.exp(2 * self.theta[-1]) * np.eye(len(points)), lower=True)
-        x = self._line(points)
-        w = cho_solve(self.factor, x)
-        self.beta = np.linalg.solve(x.T @ w, w.T @ error)
-        self.weight = cho_solve(self.factor, error - x @ self.beta)
+        c = cho_factor(self.noisy_cov(self.theta, points), lower=True)
+        x = self.line(points)
+        w = cho_solve(c, x)
+        self.beta = np.linalg.solve(x.T @ w, w.T @ reading)
+        self.weight = cho_solve(c, reading - x @ self.beta)
         return self
 
-    @staticmethod
-    def _line(p):
-        return np.column_stack([np.ones(len(p)), (p[:, 2] - 1500) / 1000])
-
-    def predict(self, points, chunk=4000):
-        return np.concatenate([
-            self._line(p) @ self.beta + self._cov(self.theta, p, self.points) @ self.weight
-            for p in np.array_split(points, max(1, len(points) // chunk))])
+    def predict(self, points, chunk=2000):
+        return np.concatenate([self.line(p) @ self.beta + self.cov(self.theta, p, self.points) @ self.weight
+                               for p in np.array_split(points, max(1, len(points) // chunk))])

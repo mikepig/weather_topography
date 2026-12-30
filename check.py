@@ -78,10 +78,10 @@ ok("no missing features", bool(d[cols].notna().all().all()), f"{len(d)} rows, {d
 ok("mean of listed high and low", bool(((st.TMAX + st.TMIN) / 2 - st.TAVG).abs().max() < 0.11))
 
 one = d[(d.year == DEV_YEARS[0]) & (d.month == 1)].sample(200, random_state=0)
-pts, e = one[["x", "y", "z"]].values, (one.obs - one.profile_lapse).values
+pts, e = one[evaluate.PLACE].values, one.obs.values
 theta = learn.StationField.START
-k = learn.StationField._cov(theta, pts, pts)
-noisy = k + np.exp(2 * theta[-1]) * np.eye(200)
+k = learn.StationField.cov(theta, pts, pts)
+noisy = k + 0.7**2 * np.eye(200)
 line = np.column_stack([np.ones(200), (pts[:, 2] - 1500) / 1000])
 inv = np.linalg.inv(noisy)
 beta = np.linalg.inv(line.T @ inv @ line) @ line.T @ inv @ e

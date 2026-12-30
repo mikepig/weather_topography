@@ -19,6 +19,11 @@ from terrain import Terrain
 BLOCKS = {"main": 0.25, "remote": 1.0}  # degrees
 WEATHER = ("snowc", "snod", "wspd", "dswrf", "dlwrf", "tcdc", "hpbl", "rhum")
 PHYSICAL = ("bilinear", "fixed_lapse", "monthly_lapse", "local_lapse", "profile_lapse", "toposcale")
+LEARNED = ("redcapp", "trees", "stations_only", "stations_valley", "blend_no_noaa", "blend")
+BEST = "blend"  # chosen on 2022-2023
+NOAA = ("above_coarse", "surface_effect", "inversion", "free_lapse", *WEATHER)
+REDCAPP = ["share_higher_30km", "relief_30km", "toposcale", "surface_effect"]
+PLACE = ["x", "y", "z", "share_higher_30km"]
 SEASONS = ((12, 1, 2), (3, 4, 5), (6, 7, 8), (9, 10, 11))
 
 
@@ -67,59 +72,77 @@ def groups(d, size, k=10, seed=0):
     return block.map(dict(zip(names, np.random.default_rng(seed).permutation(len(names)) % k))).values
 
 
-def tune(train, error, months, seed=0, n=400):
-    """Covariance settings for one season, from stations with no missing month."""
-    s = train[train.month.isin(months)]
-    wide = s.assign(e=error[s.index]).pivot(index="STATION", columns=["year", "month"], values="e").dropna()
-    wide = wide.sample(min(n, len(wide)), random_state=seed)
-    pts = train.drop_duplicates("STATION").set_index("STATION").loc[wide.index, ["x", "y", "z"]].values
-    e = wide.values.T
-    line = learn.StationField._line(pts)
-    e = e - (line @ np.linalg.lstsq(line, e.T, rcond=None)[0]).T
-    return learn.StationField().tune(pts, e).theta
+class Recipe:
+    """Everything learned from one set of stations. Never give it a station it will be tested on.
+
+    learn_rows teach the models. now_rows are the readings of the months to be mapped.
+    """
+
+    def __init__(self, learn_rows, now_rows, size, want=LEARNED):
+        self.want, self.now, rows = want, now_rows, learn_rows.reset_index(drop=True)
+        self.cols = features(rows)
+        self.land = [k for k in self.cols if k not in NOAA]
+        gap = rows.obs - rows.profile_lapse
+        if "redcapp" in want:
+            self.redcapp = learn.fit_redcapp(rows.obs.values, *rows[REDCAPP].values.T)
+        if "trees" in want:
+            self.trees = learn.trees().fit(rows[self.cols], gap)
+        if "stations_only" in want:
+            self.plain = self.tune(rows, PLACE[:3])
+        self.valley = self.tune(rows, PLACE)
+        if {"blend", "blend_no_noaa"} & set(want):
+            # What the station field says at places it has no station: hide one fifth at a time.
+            inner, field = groups(rows, size, k=5, seed=1), np.empty(len(rows))
+            for g in range(5):
+                field[inner == g] = self.field(rows[inner != g], rows[inner == g], PLACE, self.valley)
+            self.blend = learn.trees().fit(self.inputs(rows, field), rows.obs - field)
+            if "blend_no_noaa" in want:
+                self.no_noaa = learn.trees().fit(rows[self.land], rows.obs - field)
+
+    @staticmethod
+    def tune(rows, place, n=400):
+        """Covariance settings for each month, fitted by season on stations with no missing month."""
+        out = {}
+        for season in SEASONS:
+            wide = rows[rows.month.isin(season)].pivot(index="STATION", columns=["year", "month"], values="obs").dropna()
+            wide = wide.sample(min(n, len(wide)), random_state=0)
+            points = rows.drop_duplicates("STATION").set_index("STATION").loc[wide.index, place].values
+            out |= dict.fromkeys(season, learn.StationField().tune(points, wide.values.T).theta)
+        return out
+
+    @staticmethod
+    def field(stations, target, place, theta):
+        out = np.empty(len(target))
+        for (year, month), at in target.groupby(["year", "month"]).indices.items():
+            now = stations[(stations.year == year) & (stations.month == month)]
+            fit = learn.StationField(theta[month]).fit(now[place].values, now.obs.values)
+            out[at] = fit.predict(target[place].values[at])
+        return out
+
+    def inputs(self, rows, field):
+        return rows[self.cols].assign(noaa_minus_field=rows.profile_lapse - field)
+
+    def predict(self, target):
+        out = pd.DataFrame(index=target.index)
+        if "redcapp" in self.want:
+            out["redcapp"] = learn.redcapp(self.redcapp, *target[REDCAPP].values.T)
+        if "trees" in self.want:
+            out["trees"] = target.profile_lapse + self.trees.predict(target[self.cols])
+        if "stations_only" in self.want:
+            out["stations_only"] = self.field(self.now, target, PLACE[:3], self.plain)
+        out["stations_valley"] = field = self.field(self.now, target, PLACE, self.valley)
+        if "blend_no_noaa" in self.want:
+            out["blend_no_noaa"] = field + self.no_noaa.predict(target[self.land])
+        if "blend" in self.want:
+            out["blend"] = field + self.blend.predict(self.inputs(target, field))
+        return out
 
 
 def predict(learn_rows, now_rows, target, size):
-    """Predict target rows. learn_rows teach the models, now_rows are same-month stations.
-
-    Neither holds any station that appears in target.
-    """
+    """Predict stations that none of the models has seen."""
     assert not set(target.STATION) & (set(learn_rows.STATION) | set(now_rows.STATION))
-    out = target[["STATION", "year", "month", "obs", "LONGITUDE", "LATITUDE", "z", "above_coarse", *PHYSICAL]].copy()
-
-    inputs = ["share_higher_30km", "relief_30km", "toposcale", "surface_effect"]
-    p = learn.fit_redcapp(learn_rows.obs.values, *learn_rows[inputs].values.T)
-    out["redcapp"] = learn.redcapp(p, *target[inputs].values.T)
-
-    # Trees learn the error of the profile lapse rate model.
-    cols = features(target)
-    gap = learn_rows.obs - learn_rows.profile_lapse
-    fit = learn.trees().fit(learn_rows[cols], gap)
-    out["trees"] = target.profile_lapse + fit.predict(target[cols])
-
-    # Trees' error at the stations in use, judged by trees that did not see those stations.
-    both = pd.concat([learn_rows, now_rows]).drop_duplicates(["STATION", "year", "month"]).reset_index(drop=True)
-    inner, honest = groups(both, size, k=5, seed=1), np.empty(len(both))
-    for g in range(5):
-        a = both[(inner != g) & both.set_index(["STATION", "year", "month"]).index.isin(
-            learn_rows.set_index(["STATION", "year", "month"]).index)]
-        f = learn.trees().fit(a[cols], a.obs - a.profile_lapse)
-        honest[inner == g] = both.profile_lapse[inner == g] + f.predict(both.loc[inner == g, cols])
-    errors = {"stations_only": both.obs, "profile_stations": both.obs - both.profile_lapse,
-              "trees_stations": both.obs - honest}
-    start = {"stations_only": 0, "profile_stations": out.profile_lapse, "trees_stations": out.trees}
-
-    learned = both.year.isin(learn_rows.year.unique())
-    for name, e in errors.items():
-        out[name] = np.nan
-        for season in SEASONS:
-            theta = tune(both[learned], e, season)
-            for (year, month), rows in out[out.month.isin(season)].groupby(["year", "month"]):
-                now = both[(both.year == year) & (both.month == month)]
-                field = learn.StationField(theta).fit(now[["x", "y", "z"]].values, e[now.index].values)
-                out.loc[rows.index, name] = field.predict(target.loc[rows.index, ["x", "y", "z"]].values)
-        out[name] += start[name]
-    return out
+    keep = ["STATION", "year", "month", "obs", "LONGITUDE", "LATITUDE", "z", "above_coarse", *PHYSICAL]
+    return pd.concat([target[keep], Recipe(learn_rows, now_rows, size).predict(target)], axis=1)
 
 
 def run(d, target_years, size, jobs=2):
@@ -151,7 +174,7 @@ def bootstrap(p, model, base=None, n=2000, seed=0):
     return np.percentile(r, [2.5, 97.5])
 
 
-ALL = [*PHYSICAL, "redcapp", "trees", "stations_only", "profile_stations", "trees_stations"]
+ALL = [*PHYSICAL, *LEARNED]
 
 
 def main(name):

@@ -47,3 +47,11 @@ Major and medium changes, newest at the bottom.
 - Bug fixed before scoring: the share of higher land was ranked in 50 m steps, which is too coarse on plains (wrong at 37 of 300 stations, by up to 0.37). It is now an exact count.
 - Fix before scoring: the ocean floor counted as land near the coast. The ocean is now at sea level.
 - All checks pass, including leakage: adding 50 C to hidden stations does not move their predictions.
+- First development scores (2022-2023, hidden stations, main test): profile lapse rate 2.08 C, REDCAPP 1.99, stations only 1.23, profile lapse rate plus stations 1.26, trees 1.21, trees plus stations 1.07.
+- Note: once stations are used, the plain NOAA temperature adds nothing (1.26 against 1.23 for stations only). Next: check whether NOAA data helps at all in the learning models.
+- Better idea 1: the station field now also compares how valley-like two places are. Error 1.23 to 1.13 C.
+- Better idea 2 ("blend"): trees learn what the station field gets wrong, from terrain and NOAA fields. Error 1.05 C.
+- Does NOAA data help? The same blend without NOAA fields gets 1.09 C. So yes, by 0.04 C (95% interval 0.03 to 0.05). Small but real.
+- A second station pass and seven other tree settings changed nothing beyond noise. Kept the simplest.
+- Close station pairs (under 3 km and 50 m of height apart, 113 pairs) differ by about 0.6 C, so no map can score much below that.
+- **Model frozen: `blend`.** 2021 has not been looked at.
