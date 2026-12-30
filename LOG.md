@@ -26,3 +26,20 @@ Major and medium changes, newest at the bottom.
 ### Result
 - Topography lowers station error by 17% (Utah), 25% (Arizona) and 46% (California).
 - It fails in winter valleys, because the coarse data does not contain the trapped cold air.
+
+## 2026-12-30
+- Second round. Goal: fix trapped winter cold air and the NOAA warm bias, over the whole western US (31-49N, 125-102W). First round is commit `072daf7`.
+- Found an existing method made for valley cold air: REDCAPP (Cao et al. 2017).
+- Code now covers one large area. Dropped kriging of the coarse grid: in round one it was no better than the 6.5 C per km rule. Its scores are in the first-round commit.
+- Terrain is now 450 m, so valleys are visible to the models.
+- Added NARR snow, wind, sunlight, cloud, humidity and mixing height.
+
+### Test plan (written before any score was seen)
+- Build and choose models on 2022 and 2023 only. 2021 is scored once, at the end.
+- A station is never used to predict itself. Stations are hidden in blocks, 10 groups.
+- Main test: 1/4 degree blocks. The hidden stations are then 19 km (median) from the nearest used one. A typical map cell is 16 km away, so this is close to real use and slightly harder. Hiding single stations (13 km) would be too easy.
+- Second test: 1 degree blocks (34 km), for places far from stations.
+- Winner: lowest RMSE in the main test on 2022-2023.
+- Controls: stations without any NOAA data, and the old models without any stations. If the stations-only control wins, the NOAA grid is not helping.
+- Same station rule as before: leave out stations listed more than 100 m off USGS terrain.
+- PRISM uses these same stations, so it is not an independent judge of models that use stations.

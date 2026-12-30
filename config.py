@@ -1,17 +1,15 @@
 """Study settings."""
 from pathlib import Path
 
-YEAR = 2023
+# Western US: south, north, west, east (degrees)
+AREA = (31, 49, -125, -102)
 
-# south, north, west, east (degrees)
-REGIONS = {
-    "UT": (39, 42, -113, -109),  # Wasatch and Uinta mountains
-    "AZ": (33, 36, -113, -109),  # Mogollon Rim
-    "CA": (36, 39, -121, -117),  # Sierra Nevada
-}
+DEV_YEARS = (2022, 2023)  # used to build and choose models
+TEST_YEAR = 2021          # looked at once, at the end
+YEARS = (TEST_YEAR, *DEV_YEARS)
 
 # Drop stations whose listed elevation is further than this from USGS terrain (m).
 MAX_ELEVATION_ERROR = 100
 
-DATA = Path(__file__).parent / "data" / str(YEAR)  # one folder per year, so years never mix
+DATA = Path(__file__).parent / "data" / "west"
 RESULTS = Path(__file__).parent / "results"

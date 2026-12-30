@@ -1,10 +1,10 @@
-"""Download the real input data and keep only the study regions.
+"""Download the real input data for the western US.
 
-NARR      coarse NOAA grid, 32 km, monthly mean 2 m and pressure-level temperature
-ETOPO     NOAA terrain, 1 arc-minute (about 1 mile). This is the target grid.
-PRISM     fine reference grid, 800 m, monthly mean temperature
+NARR      coarse NOAA grid, 32 km, monthly means: temperature, snow, wind, sunlight and more
+ETOPO     NOAA terrain, 15 arc-seconds (about 450 m)
 STATIONS  NOAA Global Summary of the Month, monthly mean temperature
-USGS      terrain height at each station, to check the station records
+USGS      30 m terrain height at each station, to check the station records
+PRISM     fine reference grid, 800 m, for the test year only
 """
 import io
 import os
@@ -18,15 +18,19 @@ import rasterio
 import requests
 import xarray as xr
 
-from config import DATA, REGIONS, YEAR
+from config import AREA, DATA, TEST_YEAR, YEARS
 
 NARR = "https://downloads.psl.noaa.gov/Datasets/NARR/"
-ETOPO = ("https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/60s/"
-         "60s_surface_elev_netcdf/ETOPO_2022_v1_60s_N90W180_surface.nc")
+ETOPO = ("https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/15s/"
+         "15s_surface_elev_netcdf/ETOPO_2022_v1_15s_{}_surface.nc")
 PRISM = "https://services.nacse.org/prism/data/get/us/800m/tmean/"
 GHCN = "https://noaa-ghcn-pds.s3.amazonaws.com/"
 GSOM = "https://www.ncei.noaa.gov/access/services/data/v1"
-USGS = "https://epqs.nationalmap.gov/v1/json"
+USGS = "/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/{0}/USGS_1_{0}.tif"
+
+SOUTH, NORTH, WEST, EAST = AREA
+# Extra NARR fields that may explain trapped cold air.
+EXTRA = ("snowc", "snod", "wspd.10m", "dswrf", "dlwrf", "tcdc", "hpbl", "rhum.2m")
 
 
 class RemoteFile(io.RawIOBase):
@@ -84,28 +88,32 @@ def open_remote(url):
 
 
 def narr():
-    year = str(YEAR)
+    period = slice(str(min(YEARS)), str(max(YEARS)))
     hgt = open_remote(NARR + "time_invariant/hgt.sfc.nc")
     lat, lon = hgt.lat.load(), hgt.lon.load()
     lon = lon.where(lon < 0, lon - 360)  # to degrees east, -180..180
-    s, n, w, e = (f(r[i] for r in REGIONS.values()) for i, f in enumerate((min, max, min, max)))
-    near = ((lat > s - 1.5) & (lat < n + 1.5) & (lon > w - 1.5) & (lon < e + 1.5)).values
+    near = ((lat > SOUTH - 1.5) & (lat < NORTH + 1.5) & (lon > WEST - 1.5) & (lon < EAST + 1.5)).values
     iy, ix = np.where(near)
     box = dict(y=slice(iy.min(), iy.max() + 1), x=slice(ix.min(), ix.max() + 1))
 
-    t2m = open_remote(NARR + "Monthlies/monolevel/air.2m.mon.mean.nc")
-    tp = open_remote(NARR + "Monthlies/pressure/air.mon.mean.nc")
-    zp = open_remote(NARR + "Monthlies/pressure/hgt.mon.mean.nc")
-    out = xr.Dataset({
-        "t2m": t2m.air.sel(time=year).isel(box) - 273.15,
-        "t_lev": tp.air.sel(time=year, level=slice(1000, 500)).isel(box) - 273.15,
-        "z_lev": zp.hgt.sel(time=year, level=slice(1000, 500)).isel(box),
-        "z_sfc": hgt.hgt.squeeze(drop=True).isel(box),
-    }).load()
-    out = out.drop_vars(["lat", "lon"], errors="ignore")
+    def field(job):
+        name, path, var, sel = job
+        ds = open_remote(NARR + path)
+        a = ds[var].sel(time=period, **sel).isel(box).load()
+        print("  NARR", name, a.shape, flush=True)
+        return name, a.drop_vars(["lat", "lon"], errors="ignore"), ds.Lambert_Conformal.attrs
+
+    jobs = [("t2m", "Monthlies/monolevel/air.2m.mon.mean.nc", "air", {}),
+            ("t_lev", "Monthlies/pressure/air.mon.mean.nc", "air", dict(level=slice(1000, 500))),
+            ("z_lev", "Monthlies/pressure/hgt.mon.mean.nc", "hgt", dict(level=slice(1000, 500)))]
+    jobs += [(v.split(".")[0], f"Monthlies/monolevel/{v}.mon.mean.nc", v.split(".")[0], {}) for v in EXTRA]
+    with ThreadPoolExecutor(3) as pool:
+        got = list(pool.map(field, jobs))
+    out = xr.Dataset({name: a for name, a, _ in got})
+    out["t2m"], out["t_lev"] = out.t2m - 273.15, out.t_lev - 273.15
+    out["z_sfc"] = hgt.hgt.squeeze(drop=True).isel(box).drop_vars(["lat", "lon"], errors="ignore").load()
     out["lat"], out["lon"] = lat.isel(box), lon.isel(box)
-    out["month"] = ("time", out.time.dt.month.values)
-    crs = t2m.Lambert_Conformal.attrs
+    crs = got[0][2]
     out.attrs = {k: float(np.ravel(crs[k])[0]) for k in (
         "latitude_of_projection_origin", "longitude_of_central_meridian",
         "false_easting", "false_northing")}
@@ -115,9 +123,70 @@ def narr():
 
 
 def etopo():
-    z = xr.open_dataset(ETOPO).z
-    for name, (s, n, w, e) in REGIONS.items():
-        z.sel(lat=slice(s, n), lon=slice(w, e)).load().to_netcdf(DATA / f"etopo_{name}.nc")
+    """Terrain with a half-degree margin, so windows near the edge are complete."""
+    rows = []
+    for top in (45, 60):
+        row = []
+        for left in (135, 120, 105):
+            z = xr.open_dataset(ETOPO.format(f"N{top}W{left}")).z
+            z = z.sel(lat=slice(SOUTH - .5, NORTH + .5), lon=slice(WEST - .5, EAST + .5))
+            parts = [z.isel(lat=slice(i, i + 600)).load() for i in range(0, z.sizes["lat"], 600)]
+            row.append(xr.concat(parts, "lat"))
+            print("  ETOPO", top, left, row[-1].shape, flush=True)
+        rows.append(xr.concat(row, "lon"))
+    z = xr.concat(rows, "lat").astype("float32").rename("z")
+    z.encoding = {}
+    z.to_netcdf(DATA / "etopo.nc", encoding={"z": dict(zlib=True, complevel=4)})
+
+
+def stations():
+    inv = pd.read_fwf(io.StringIO(requests.get(GHCN + "ghcnd-inventory.txt", timeout=600).text),
+                      colspecs=[(0, 11), (12, 20), (21, 30), (31, 35), (36, 40), (41, 45)],
+                      names=["id", "lat", "lon", "element", "first", "last"])
+    inv = inv[inv.id.str.startswith("US") & inv.element.isin(["TMAX", "TMIN"])
+              & inv.lat.between(SOUTH, NORTH) & inv.lon.between(WEST, EAST)
+              & (inv["first"] <= max(YEARS)) & (inv["last"] >= min(YEARS))]
+    ids = sorted(inv[inv.groupby("id").element.transform("nunique") == 2].id.unique())
+
+    def batch(i):
+        for attempt in range(5):
+            try:
+                r = requests.get(GSOM, timeout=300, params=dict(
+                    dataset="global-summary-of-the-month", stations=",".join(ids[i:i + 40]),
+                    startDate=f"{min(YEARS)}-01-01", endDate=f"{max(YEARS)}-12-31", dataTypes="TMAX,TMIN,TAVG",
+                    includeStationLocation=1, units="metric", format="csv"))
+                r.raise_for_status()
+                return pd.read_csv(io.StringIO(r.text)) if r.text.strip() else None
+            except requests.RequestException:
+                time.sleep(10)
+        raise OSError("station service kept failing")
+
+    with ThreadPoolExecutor(4) as pool:
+        st = pd.concat([p for p in pool.map(batch, range(0, len(ids), 40)) if p is not None])
+    st.to_csv(DATA / "stations.csv", index=False)
+
+
+def station_terrain():
+    """USGS terrain height at each station, to catch wrong station records."""
+    st = pd.read_csv(DATA / "stations.csv").drop_duplicates("STATION")
+    st["tile"] = [f"n{int(np.ceil(la)):02d}w{int(np.ceil(-lo)):03d}" for la, lo in zip(st.LATITUDE, st.LONGITUDE)]
+
+    def heights(group):
+        tile, g = group
+        for attempt in range(5):
+            try:
+                with rasterio.open(USGS.format(tile)) as src:
+                    v = [float(x[0]) for x in src.sample(zip(g.LONGITUDE, g.LATITUDE))]
+                return pd.Series(v, index=g.index)
+            except rasterio.errors.RasterioIOError as err:
+                last = err
+                time.sleep(5)
+        raise OSError(f"{tile}: {last}")
+
+    with ThreadPoolExecutor(8) as pool:
+        st["USGS_ELEV"] = pd.concat(pool.map(heights, st.groupby("tile")))
+    st.loc[st.USGS_ELEV < -1000, "USGS_ELEV"] = np.nan  # no terrain value
+    st[["STATION", "ELEVATION", "USGS_ELEV"]].to_csv(DATA / "station_terrain.csv", index=False)
 
 
 def prism():
@@ -125,65 +194,31 @@ def prism():
 
     PRISM allows two downloads of the same file per day.
     """
-    crops = {name: [] for name in REGIONS}
     for month in range(1, 13):
-        r = requests.get(f"{PRISM}{YEAR}{month:02d}", timeout=600)
-        r.raise_for_status()
-        stem = f"prism_tmean_us_30s_{YEAR}{month:02d}"
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "p.zip")
-            with open(path, "wb") as f:
-                f.write(r.content)
-            with rasterio.open(f"zip://{path}!{stem}.tif") as src:
-                for name, (s, n, w, e) in REGIONS.items():
-                    win = src.window(w - 0.05, s - 0.05, e + 0.05, n + 0.05).round_offsets().round_lengths()
-                    a = src.read(1, window=win, masked=True).filled(np.nan)
+        done = DATA / f"prism_{TEST_YEAR}{month:02d}.nc"
+        if not done.exists():
+            r = requests.get(f"{PRISM}{TEST_YEAR}{month:02d}", timeout=600)
+            r.raise_for_status()
+            stem = f"prism_tmean_us_30s_{TEST_YEAR}{month:02d}"
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "p.zip")
+                with open(path, "wb") as f:
+                    f.write(r.content)
+                with rasterio.open(f"zip://{path}!{stem}.tif") as src:
+                    win = src.window(WEST - .05, SOUTH - .05, EAST + .05, NORTH + .05).round_offsets().round_lengths()
+                    a = src.read(1, window=win, masked=True).filled(np.nan).astype("float32")
                     t = src.window_transform(win)
                     lon = t.c + t.a * (np.arange(a.shape[1]) + 0.5)
                     lat = t.f + t.e * (np.arange(a.shape[0]) + 0.5)
-                    crops[name].append(xr.DataArray(a, dict(lat=lat, lon=lon), ("lat", "lon")))
-        print("PRISM", month, flush=True)
-    for name, months in crops.items():
-        da = xr.concat(months, pd.Index(range(1, 13), name="month")).sortby("lat")
-        da.rename("tmean").to_netcdf(DATA / f"prism_{name}.nc")
-
-
-def stations():
-    inv = pd.read_fwf(io.StringIO(requests.get(GHCN + "ghcnd-inventory.txt", timeout=600).text),
-                      colspecs=[(0, 11), (12, 20), (21, 30), (31, 35), (36, 40), (41, 45)],
-                      names=["id", "lat", "lon", "element", "first", "last"])
-    inv = inv[inv.element.isin(["TMAX", "TMIN"]) & (inv["first"] <= YEAR) & (inv["last"] >= YEAR)]
-    inv = inv[inv.groupby("id").element.transform("nunique") == 2].drop_duplicates("id")
-    parts = []
-    for name, (s, n, w, e) in REGIONS.items():
-        ids = inv[inv.lat.between(s, n) & inv.lon.between(w, e)].id.tolist()
-        for i in range(0, len(ids), 40):
-            r = requests.get(GSOM, timeout=600, params=dict(
-                dataset="global-summary-of-the-month", stations=",".join(ids[i:i + 40]),
-                startDate=f"{YEAR}-01-01", endDate=f"{YEAR}-12-31", dataTypes="TMAX,TMIN,TAVG",
-                includeStationLocation=1, includeAttributes=1, units="metric", format="csv"))
-            r.raise_for_status()
-            parts.append(pd.read_csv(io.StringIO(r.text)).assign(region=name))
-    pd.concat(parts).to_csv(DATA / "stations.csv", index=False)
-
-
-def station_terrain():
-    """USGS terrain height at each station, to catch wrong station records."""
-    def height(row):
-        r = requests.get(USGS, timeout=60, params=dict(x=row.LONGITUDE, y=row.LATITUDE, units="Meters", wkid=4326))
-        r.raise_for_status()
-        return float(r.json()["value"])
-
-    st = pd.read_csv(DATA / "stations.csv").drop_duplicates("STATION")
-    with ThreadPoolExecutor(6) as pool:
-        st["USGS_ELEV"] = list(pool.map(height, st.itertuples()))
-    st[["STATION", "ELEVATION", "USGS_ELEV"]].to_csv(DATA / "station_terrain.csv", index=False)
+            da = xr.DataArray(a, dict(lat=lat, lon=lon), ("lat", "lon"), name="tmean").sortby("lat")
+            da.to_netcdf(done, encoding={"tmean": dict(zlib=True, complevel=4)})
+            print("  PRISM", month, a.shape, flush=True)
 
 
 if __name__ == "__main__":
     DATA.mkdir(parents=True, exist_ok=True)
-    for step, done in [(stations, "stations.csv"), (station_terrain, "station_terrain.csv"),
-                       (etopo, f"etopo_{list(REGIONS)[-1]}.nc"), (narr, "narr.nc"), (prism, f"prism_{list(REGIONS)[-1]}.nc")]:
+    for step, done in [(stations, "stations.csv"), (station_terrain, "station_terrain.csv"), (etopo, "etopo.nc"),
+                       (narr, "narr.nc"), (prism, f"prism_{TEST_YEAR}12.nc")]:
         if (DATA / done).exists():
             print(step.__name__, "already there")
             continue
