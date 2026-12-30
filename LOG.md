@@ -20,6 +20,7 @@ Major and medium changes, newest at the bottom.
 - Error fixed: one DOI was wrong when checked, and was replaced.
 - Tested: shifting the grid or the months on purpose always makes the error worse, so both are in the right place.
 - Tested: one station worked out by hand matches the code to 3 decimals for four models.
+- Tested: a clean copy of the repo reproduces every score exactly.
 - Known weakness: the best model was picked after seeing the scores. It had the lowest station error in all three regions, but is only 0.03 to 0.2 C better than the simple 6.5 C per km rule.
 
 ### Result
