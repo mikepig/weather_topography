@@ -1,60 +1,64 @@
 # weather_topography
 
 Can local topography turn coarse NOAA weather data (32 km) into useful 1-mile data?
-A small experiment with monthly mean temperature for 2023 in Utah, Arizona and California.
+An experiment with monthly mean temperature over the western US.
 
-**Short answer:** partly. It helps a lot on mountains and fails in cold winter valleys.
+**Short answer:** topography alone helps a little. Topography plus nearby stations works well.
 
 ## Result
 
-Typical error (RMSE, °C) at real weather stations:
+Error (RMSE, °C) at 3,120 real stations that were hidden from the models, in 2021, a year that was not used to build them:
 
-| Region | Plain interpolation | Best topography model | Change |
-|---|---|---|---|
-| Utah (183 stations) | 3.13 | 2.58 | -17% |
-| Arizona (96) | 2.50 | 1.86 | -25% |
-| California (115) | 3.04 | 1.65 | -46% |
+| Method | Error |
+|---|---|
+| NOAA grid, plain interpolation | 2.41 |
+| Best topography formula (round one) | 1.85 |
+| REDCAPP, a published method for cold valleys | 1.75 |
+| Stations only, no NOAA data | 1.19 |
+| New model without NOAA data | 1.07 |
+| **New model (blend)** | **1.03** |
 
-Against the fine PRISM grid the gain is smaller: Utah 3.06 to 2.98, Arizona 2.10 to 1.84, California 2.78 to 1.61.
+![Maps](results/maps_west.png)
 
-![Maps](results/maps_UT.png)
+![Scores](results/scores_west.png)
 
-![Station error](results/station_error.png)
+![Valleys and months](results/valleys_and_months.png)
 
-![Error by height](results/by_height.png)
+- 71% of predictions are within 1 °C. Round one's best reached 41%.
+- Deep winter valleys, the weak spot of round one, drop to 1.2 °C (NOAA grid 3.8, round one 2.1).
+- Against PRISM, over 1.29 million 1-mile cells: NOAA grid 2.08 °C, round one 2.01, new model 1.01.
+- Most of the gain comes from stations and terrain. The NOAA data adds 0.04 °C near stations and 0.07 °C in remote places.
+- Neighbouring stations (under 3 km apart, similar height) already differ by about 0.6 °C, so no map can do much better than that.
 
-- **Works:** stations 500 m or more above the coarse terrain. Utah error drops from 5.2 to 1.4 °C.
-- **Fails:** winter valleys. In the Uinta Basin in February, stations read -12 to -14 °C and the model says about 0 °C. The coarse data never saw the trapped cold air.
-- **Limit:** the coarse data itself is about 2 °C too warm in Utah. Topography cannot fix that.
-- The topography models are close to each other. The simple 6.5 °C per km rule is nearly as good as the best one.
+## How the new model works
+
+1. **Station field:** spreads nearby station readings to places at a similar height and in a similar spot (valley, slope or summit).
+2. **Trees:** learn what step 1 gets wrong, from the shape of the land and NOAA snow, wind, sunlight and temperature layers.
 
 ## Run
 
 ```
 pip install -r requirements.txt
-python download.py   # about 1 GB passes through, 30 MB is kept
+python download.py        # keeps about 270 MB
 python check.py
-python compare.py
+python evaluate.py test   # about 20 minutes, or dev for 2022-2023
+python maps.py            # the slowest step, about 1 hour
 python figures.py
 ```
 
 ## Data
 
 - Coarse: [NOAA NARR](https://psl.noaa.gov/data/gridded/data.narr.html), 32 km
-- Terrain: NOAA ETOPO 2022, 1 arc-minute (about 1 mile)
-- Fine reference: [PRISM](https://prism.oregonstate.edu), 800 m, averaged to the terrain grid
+- Terrain: NOAA ETOPO 2022, 450 m
 - Stations: NOAA Global Summary of the Month
-
-## Models
-
-All are existing methods. Sources are in `models.py`.
+- Fine reference: [PRISM](https://prism.oregonstate.edu), 800 m
 
 ## Keep in mind
 
-- One year, one variable, three regions.
-- PRISM uses these stations and elevation itself, so the station scores are the fairer test.
-- The best model was picked after seeing the scores.
-- NARR averages the whole day. Stations and PRISM average the daily high and low.
-- 31 of 437 stations were left out because their listed height is more than 100 m off USGS terrain. Another 12 had no monthly mean.
+- One variable (monthly mean temperature) and three years.
+- The new model needs station readings for the month being mapped.
+- PRISM uses the same stations, so the hidden-station test is the fair one. The PRISM maps are only for comparison.
+- On the Uinta Basin floor in winter, stations only (1.1 °C) still beats the new model (1.4 °C), and the new map shows less cold there than PRISM.
+- 225 stations were left out because their listed height is more than 100 m off the terrain.
 
-Rules are in `HARNESS.md`, changes in `LOG.md`.
+Rules are in `HARNESS.md`, changes in `LOG.md`, sources of the methods in `models.py` and `learn.py`. Round one (three regions, 2023) is in `results/round1` and commit `072daf7`.

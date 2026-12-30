@@ -1,0 +1,4 @@
+model,cells,bias,mae,rmse
+bilinear,1290948,0.645,1.679,2.079
+profile_lapse,1290948,0.878,1.663,2.006
+blend,1290948,0.203,0.73,1.006

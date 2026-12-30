@@ -49,9 +49,9 @@ Major and medium changes, newest at the bottom.
 - All checks pass, including leakage: adding 50 C to hidden stations does not move their predictions.
 - First development scores (2022-2023, hidden stations, main test): profile lapse rate 2.08 C, REDCAPP 1.99, stations only 1.23, profile lapse rate plus stations 1.26, trees 1.21, trees plus stations 1.07.
 - Note: once stations are used, the plain NOAA temperature adds nothing (1.26 against 1.23 for stations only). Next: check whether NOAA data helps at all in the learning models.
-- Better idea 1: the station field now also compares how valley-like two places are. Error 1.23 to 1.13 C.
-- Better idea 2 ("blend"): trees learn what the station field gets wrong, from terrain and NOAA fields. Error 1.05 C.
-- Does NOAA data help? The same blend without NOAA fields gets 1.09 C. So yes, by 0.04 C (95% interval 0.03 to 0.05). Small but real.
+- Better idea 1: the station field now also compares how valley-like two places are. Error 1.23 to 1.14 C.
+- Better idea 2 ("blend"): trees learn what the station field gets wrong, from terrain and NOAA fields. Error 1.06 C.
+- Does NOAA data help? The same blend without NOAA fields gets 1.10 C. So yes, by 0.04 C (95% interval 0.03 to 0.05). Small but real.
 - A second station pass and seven other tree settings changed nothing beyond noise. Kept the simplest.
 - Close station pairs (under 3 km and 50 m of height apart, 113 pairs) differ by about 0.6 C, so no map can score much below that.
 - **Model frozen: `blend`.** 2021 has not been looked at.
@@ -61,3 +61,8 @@ Major and medium changes, newest at the bottom.
 - The blend beats round one's best by 0.82 C (95% interval 0.77 to 0.88) and stations only by 0.16 C (0.14 to 0.19).
 - NOAA fields are worth 0.04 C (0.03 to 0.05), the same as on the development years.
 - Bug fixed before making maps: PRISM is empty over the sea, and averaging would have spread that along whole map rows.
+- Remote test (34 km): blend 1.08 C, without NOAA fields 1.15. NOAA data is worth more where stations are far away (0.07 C, 0.05 to 0.09).
+- Known weak spot: on the Uinta Basin floor in winter, stations only (1.1 C) still beats the blend (1.4 C). Round one's best was 3.3 C there.
+- Correction: experiments first gave 1.05 C for the blend on 2022-2023. The final code gives 1.06. The experiments drew their random station groups from a slightly different station list. Same-group comparisons are unchanged, so the choice of model stands.
+- Maps of the whole West for 2021 (1.29 million 1-mile cells). Against PRISM: NOAA grid 2.08 C, round one 2.01, blend 1.01. PRISM uses the same stations, so this is a comparison, not proof.
+- The new map shows the Uinta Basin cold pool that round one missed, but weaker than PRISM does.
