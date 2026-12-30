@@ -1,102 +1,111 @@
-"""Draw the comparison figures from the results."""
+"""Draw the figures from the results of evaluate.py and maps.py."""
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import xarray as xr
 
-import compare
-import models
-from config import REGIONS, RESULTS
+import evaluate
+from config import AREA, DATA, RESULTS, TEST_YEAR
 
 NAMES = {
-    "nearest": "Raw 32 km cell", "bilinear": "Plain interpolation",
-    "fixed_lapse": "Fixed lapse rate", "monthly_lapse": "Monthly lapse rate",
-    "local_lapse": "Local lapse rate", "profile_lapse": "Profile lapse rate",
-    "toposcale": "TopoSCALE", "kriging": "Kriging with elevation",
-    "prism_800m": "PRISM 800 m (uses stations)",
+    "bilinear": "NOAA grid, plain interpolation", "fixed_lapse": "Fixed lapse rate",
+    "monthly_lapse": "Monthly lapse rate", "local_lapse": "Local lapse rate",
+    "toposcale": "TopoSCALE", "profile_lapse": "Profile lapse rate (best of round 1)",
+    "redcapp": "REDCAPP", "stations_only": "Stations only, no NOAA",
+    "trees": "Trees, no same-month stations", "stations_valley": "Stations, valley-aware, no NOAA",
+    "blend_no_noaa": "Blend without NOAA", "blend": "Blend (new model)",
 }
-PLACES = {"UT": "Utah", "AZ": "Arizona", "CA": "California"}
-FLAT, TOPO, REF = "#6B6B6B", "#0072B2", "#D55E00"
+GREY, BLUE, ORANGE, GREEN = "#6B6B6B", "#0072B2", "#D55E00", "#009E73"
 STYLE = {"font.size": 10, "axes.titlesize": 11, "axes.titlelocation": "left", "axes.labelsize": 10,
          "xtick.labelsize": 9, "ytick.labelsize": 9, "legend.fontsize": 9, "legend.frameon": False,
          "axes.spines.top": False, "axes.spines.right": False, "savefig.dpi": 200, "savefig.bbox": "tight"}
+UINTA = (39.6, 41.2, -111.2, -109.0)  # south, north, west, east
 
 
-def maps(model, region="UT", months=(1, 7)):
-    """Coarse input, model and fine reference side by side."""
-    c = models.Coarse()
-    grid, *_, points = compare.load_region(region)
-    n = grid["truth"][0].size
-    lon, lat = grid["lon"], grid["lat"]
-    fig, axes = plt.subplots(len(months), 3, figsize=(8.2, 4.9), sharex=True, sharey=True, layout="constrained")
-    for row, m in zip(axes, months):
-        panels = [models.nearest(c, m, *points)[:n].reshape(grid["shape"]),
-                  models.MODELS[model](c, m, *points)[:n].reshape(grid["shape"]), grid["truth"][m - 1]]
-        lo, hi = np.percentile(np.stack(panels), [0.5, 99.5])
-        for ax, t in zip(row, panels):
-            im = ax.pcolormesh(lon, lat, t, vmin=lo, vmax=hi, cmap="viridis", rasterized=True)
-            ax.set_aspect(1 / np.cos(np.radians(lat.mean())))
-        month = pd.Timestamp(2023, m, 1).strftime("%B")
-        fig.colorbar(im, ax=row, label=f"{month} mean temperature (°C)", extend="both", shrink=0.9)
-        row[0].set_ylabel("Latitude (°N)")
-    for ax, title in zip(axes[0], ("NOAA coarse grid (32 km)", f"Model: {NAMES[model]}", "Fine reference (PRISM)")):
-        ax.set_title(title)
-    for ax in axes[-1]:
-        ax.set_xlabel("Longitude (°E)")
-        ax.set_xticks(np.arange(np.ceil(lon.min()), lon.max() - 0.5))
+def maps(month=1):
+    """The whole West, and a close look at the Uinta Basin."""
+    m = xr.open_dataset(DATA / f"maps_{TEST_YEAR}.nc").sel(month=month)
+    show = {"bilinear": "NOAA grid, interpolated", "profile_lapse": "Best of round 1",
+            evaluate.BEST: "New model (blend)", "prism": "PRISM (reference)"}
+    fig, axes = plt.subplots(2, 4, figsize=(9.6, 5.6), layout="constrained")
+    for row, (s, n, w, e) in zip(axes, (AREA, UINTA)):
+        part = m.sel(lat=slice(s, n), lon=slice(w, e))
+        lo, hi = np.nanpercentile(np.stack([part[k].values for k in show]), [1, 99])
+        for ax, (k, title) in zip(row, show.items()):
+            im = ax.pcolormesh(part.lon, part.lat, part[k], vmin=lo, vmax=hi, cmap="viridis", rasterized=True)
+            ax.set_aspect(1 / np.cos(np.radians((s + n) / 2)))
+            ax.set_xticks([-120, -110] if s == AREA[0] else [-111, -110])
+            ax.set_yticks([35, 40, 45] if s == AREA[0] else [40, 41])
+            if ax is not row[0]:
+                ax.tick_params(labelleft=False)
+            if s == AREA[0]:
+                ax.set_title(title)
+                ax.plot([UINTA[2], UINTA[3], UINTA[3], UINTA[2], UINTA[2]],
+                        [UINTA[0], UINTA[0], UINTA[1], UINTA[1], UINTA[0]], color="white", lw=1.2)
+        row[0].set_ylabel("Western US\nLatitude (°N)" if s == AREA[0] else "Uinta Basin, Utah\nLatitude (°N)")
+        when = pd.Timestamp(TEST_YEAR, month, 1).strftime("%B %Y")
+        fig.colorbar(im, ax=row, label=f"{when} mean (°C)", extend="both", shrink=0.9)
+    fig.supxlabel("Longitude (°E)", fontsize=10)
     return fig
 
 
-def station_error():
-    """Error at stations for every model, with 95% intervals."""
-    s = pd.read_csv(RESULTS / "scores_stations.csv")
-    s = s[s.month == "all"].set_index(["region", "model"])
+def scores():
+    """Error at hidden stations in the test year, near stations and far from them."""
+    s = pd.read_csv(RESULTS / "scores_test.csv").set_index(["test", "model"])
     order = list(NAMES)[::-1]
-    fig, axes = plt.subplots(1, 3, figsize=(8.2, 3.9), sharex=True, sharey=True, layout="constrained")
-    for ax, region in zip(axes, REGIONS):
+    fig, axes = plt.subplots(1, 2, figsize=(8.2, 4.4), sharex=True, sharey=True, layout="constrained")
+    for ax, (test, title) in zip(axes, (("main", "Typical place (station about 19 km away)"),
+                                        ("remote", "Remote place (about 34 km away)"))):
         for y, m in enumerate(order):
-            r = s.loc[(region, m)]
-            color, marker = ((REF, "D") if m == "prism_800m" else
-                             (FLAT, "s") if m in ("nearest", "bilinear") else (TOPO, "o"))
+            r = s.loc[(test, m)]
+            color, marker = ((ORANGE, "D") if m == evaluate.BEST else (BLUE, "o") if m in evaluate.LEARNED else (GREY, "s"))
             ax.plot([r.rmse_low, r.rmse_high], [y, y], color=color, lw=1.6)
             ax.plot(r.rmse, y, marker, color=color, ms=6)
-        ax.set_title(f"{PLACES[region]} ({int(r.stations)} stations)")
+        ax.set_title(title)
         ax.set_yticks(range(len(order)), [NAMES[m] for m in order])
         ax.grid(axis="x", color="#E3E3E3", lw=0.8)
         ax.set_axisbelow(True)
-        ax.set_xlim(0, 4.6)
-    axes[1].set_xlabel("Error at stations, RMSE (°C), with 95% interval. Lower is better.")
+        ax.set_xlim(0, 3)
+    fig.supxlabel(f"Error at hidden stations in {TEST_YEAR}, RMSE (°C), with 95% interval. Lower is better.", fontsize=10)
     return fig
 
 
-def by_height(model):
-    """Station error by height compared with the coarse terrain."""
-    h = pd.read_csv(RESULTS / "by_height.csv").set_index(["region", "model", "height"]).sort_index()
-    fig, axes = plt.subplots(1, 3, figsize=(8.2, 3.9), sharex=True, sharey=True, layout="constrained")
-    for ax, region in zip(axes, REGIONS):
-        for m, color, marker, dy in (("bilinear", FLAT, "s", -0.14), (model, TOPO, "o", 0.14)):
-            r = h.loc[(region, m)].reindex(compare.HEIGHT_NAMES)
-            y = np.arange(len(r)) + dy
-            ax.hlines(y, r.rmse_low, r.rmse_high, color=color, lw=1.6)
-            few = r.rmse_low.isna()
-            ax.plot(r.rmse[~few], y[~few], marker, color=color, ms=6, label=NAMES[m])
-            ax.plot(r.rmse[few], y[few], marker, color=color, mfc="white", ms=6)
-        for y, k in enumerate(r.stations):
-            ax.text(0.98, y, f"n={k}", transform=ax.get_yaxis_transform(), ha="right", va="center", fontsize=9)
-        ax.set_title(PLACES[region])
-        ax.set_yticks(range(len(r)), r.index)
-        ax.grid(axis="x", color="#E3E3E3", lw=0.8)
+def valleys():
+    """Winter error by where the station sits, and error by month."""
+    p = pd.read_csv(DATA / "predictions_test_main.csv")
+    looks = {"bilinear": (GREY, "s", "-"), "profile_lapse": (BLUE, "o", "--"),
+             "stations_only": (GREEN, "^", ":"), evaluate.BEST: (ORANGE, "D", "-")}
+    names = ["500+ m below", "200-500 m below", "within 200 m", "200-500 m above", "500+ m above"]
+    p["place"] = pd.cut(p.above_coarse, [-np.inf, -500, -200, 200, 500, np.inf], labels=names)
+    winter = p[p.month.isin((12, 1, 2))]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(8.2, 4.0), layout="constrained")
+    for k, (m, (color, marker, ls)) in enumerate(looks.items()):
+        for y, place in enumerate(names):
+            q = winter[winter.place == place]
+            lo, hi = evaluate.bootstrap(q, m)
+            a.plot([lo, hi], [y + 0.24 - 0.16 * k] * 2, color=color, lw=1.4)
+            a.plot(evaluate.score(q, m)["rmse"], y + 0.24 - 0.16 * k, marker, color=color, ms=5)
+        by = [evaluate.score(q, m)["rmse"] for _, q in p.groupby("month")]
+        b.plot(range(1, 13), by, ls, color=color, marker=marker, ms=4, lw=1.4, label=NAMES[m])
+    n = winter.groupby("place", observed=True).STATION.nunique()
+    a.set_yticks(range(5), [f"{x}\n({n[x]} stations)" for x in names])
+    a.set_title("Winter error by station height")
+    a.set_ylabel("Station height vs coarse terrain")
+    b.set_title("Error by month")
+    b.set_xticks(range(1, 13), "JFMAMJJASOND")
+    b.set_xlabel(f"Month of {TEST_YEAR}")
+    b.set_ylabel("RMSE at hidden stations (°C)")
+    a.set_xlabel("RMSE at hidden stations (°C)")
+    a.set_xlim(0)
+    b.set_ylim(0)
+    for ax, axis in ((a, "x"), (b, "y")):
+        ax.grid(axis=axis, color="#E3E3E3", lw=0.8)
         ax.set_axisbelow(True)
-        ax.set_xlim(0, 8.6)
-        ax.set_xticks([0, 2, 4, 6])
-    axes[0].set_ylabel("Station height vs coarse terrain")
-    axes[1].set_xlabel("Error at stations, RMSE (°C), with 95% interval. Lower is better.")
-    axes[0].plot([], [], "o", color="black", mfc="white", ms=6, label="Open mark: under 10 stations, no interval")
-    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center", ncols=3)
+    fig.legend(*b.get_legend_handles_labels(), loc="outside lower center", ncols=2)
     return fig
 
 
 if __name__ == "__main__":
     plt.rcParams.update(STYLE)
-    best = "profile_lapse"  # lowest station error in all three regions
-    for name, fig in (("maps_UT", maps(best)), ("station_error", station_error()), ("by_height", by_height(best))):
-        fig.savefig(RESULTS / f"{name}.png")
+    for name, draw in (("maps_west", maps), ("scores_west", scores), ("valleys_and_months", valleys)):
+        draw().savefig(RESULTS / f"{name}.png")

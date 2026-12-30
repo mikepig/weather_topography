@@ -55,3 +55,9 @@ Major and medium changes, newest at the bottom.
 - A second station pass and seven other tree settings changed nothing beyond noise. Kept the simplest.
 - Close station pairs (under 3 km and 50 m of height apart, 113 pairs) differ by about 0.6 C, so no map can score much below that.
 - **Model frozen: `blend`.** 2021 has not been looked at.
+
+### Final test on 2021 (looked at once, nothing changed afterwards)
+- Main test, 3,120 hidden stations: NOAA grid 2.41 C, best of round one 1.85, REDCAPP 1.75, stations only 1.19, blend without NOAA 1.07, **blend 1.03**.
+- The blend beats round one's best by 0.82 C (95% interval 0.77 to 0.88) and stations only by 0.16 C (0.14 to 0.19).
+- NOAA fields are worth 0.04 C (0.03 to 0.05), the same as on the development years.
+- Bug fixed before making maps: PRISM is empty over the sea, and averaging would have spread that along whole map rows.

@@ -28,7 +28,10 @@ def overlap(src, dst):
 def prism(month, lat, lon):
     """PRISM averaged onto the map cells. Cells that touch the sea or the border stay empty."""
     p = xr.load_dataarray(DATA / f"prism_{TEST_YEAR}{month:02d}.nc")
-    return overlap(p.lat.values, lat) @ p.values.astype(float) @ overlap(p.lon.values, lon).T
+    a, rows, cols = p.values.astype(float), overlap(p.lat.values, lat), overlap(p.lon.values, lon).T
+    known = np.isfinite(a)
+    mean, share = rows @ np.where(known, a, 0) @ cols, rows @ known.astype(float) @ cols
+    return np.where(share > 0.999, mean, np.nan)
 
 
 def main():
