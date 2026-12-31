@@ -181,12 +181,12 @@ def stations():
     st.to_csv(DATA / "stations.csv", index=False)
 
 
-def station_terrain():
-    """Terrain height at each station from public 30 m tiles, to catch wrong station records."""
+def terrain_height(places, zoom=12):
+    """Height at each place from public 30 m tiles."""
     session = requests.Session()
     session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))
 
-    def height(row, zoom=12):
+    def height(row):
         n = 2**zoom * 256  # pixels around the world
         x = (row.LONGITUDE + 180) / 360 * n
         y = (1 - np.arcsinh(np.tan(np.radians(row.LATITUDE))) / np.pi) / 2 * n
@@ -198,9 +198,14 @@ def station_terrain():
         red, green, blue = Image.open(io.BytesIO(patient(get))).convert("RGB").getpixel((int(x % 256), int(y % 256)))
         return red * 256 + green + blue / 256 - 32768
 
-    st = pd.read_csv(DATA / "stations.csv").drop_duplicates("STATION")
     with ThreadPoolExecutor(12) as pool:
-        st["TERRAIN"] = list(pool.map(height, st.itertuples()))
+        return list(pool.map(height, places.itertuples()))
+
+
+def station_terrain():
+    """Terrain height at each station, to catch wrong station records."""
+    st = pd.read_csv(DATA / "stations.csv").drop_duplicates("STATION")
+    st["TERRAIN"] = terrain_height(st)
     st[["STATION", "ELEVATION", "TERRAIN"]].round(1).to_csv(DATA / "station_terrain.csv", index=False)
 
 

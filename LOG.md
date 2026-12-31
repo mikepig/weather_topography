@@ -78,3 +78,19 @@ Major and medium changes, newest at the bottom.
 - Ideas to try: measured station snow instead of NARR snow, and sharper settings inside closed basins.
 - The model has not been changed. The basin gets its own score in every later test.
 - `HARNESS.md` is now a local file, ignored by git. The rules still apply.
+
+### Daily temperature: data
+- Added `daily_download.py`: daily highs, lows and snow depth from NOAA GHCN-Daily, and daily NARR fields, for 2020, 2022 and 2023.
+- Day check: stations read at 7-8 am report yesterday's high. Match with the nearest airport stations (2022-2023): 0.62 on the same day, 0.87 shifted by one day. Daymet uses the same rule (reading before midday: the high belongs to the day before).
+- Lows are less clear. Station networks cut their days at slightly different hours, and this cannot be repaired from daily data. Expect larger errors for lows.
+- NARR days are UTC days. They are mixed (17/24 of the day and 7/24 of the next) to match local days.
+
+### Daily temperature: test plan (written before any daily score)
+- Predict the daily high and the daily low. The daily mean is their average.
+- Build and choose on 2022-2023: learn from one year, score hidden stations in the other, and swap. Every fifth day, to save time. Same quarter-degree blocks and ten groups as before.
+- Test once on every day of 2020, a year not used for anything so far. Also the remote test (1 degree blocks).
+- Left out before scoring: stations more than 100 m off the terrain (same rule as before), and station-years whose dates clearly do not line up with nearby airport stations.
+- Compare: NOAA grid (mean only, it has no highs and lows), round one's best formula (mean only), stations only, stations with the valley measure, and the blend as in the monthly model.
+- New ideas, from the basin problem: (a) snow measured at nearby stations instead of NARR snow, (b) let the trees see the station field with and without the valley measure, so they can choose.
+- Choose by the error of the daily mean over the whole West on 2022-2023. If two are within 0.01 C, take the simpler one.
+- Always reported apart: the Uinta Basin floor in winter.
