@@ -107,3 +107,4 @@ Major and medium changes, newest at the bottom.
 - Highs are easier than lows: 1.83 and 2.40 C.
 - Uinta Basin floor in winter (9 stations, 282 station-days): NOAA grid 6.6 C, stations only 2.4, chosen model 2.7, with measured snow as well 2.5. Both ideas help there, but the basin problem is not solved.
 - 2020 has not been looked at.
+- The first test run stopped with an error before giving any score: the tuning of the station field tried endless settings. Such steps are now rejected like other impossible ones. Settings that worked before are not affected.

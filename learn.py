@@ -69,12 +69,15 @@ class StationField:
 
         def cost(theta):
             try:
-                c = cho_factor(self.noisy_cov(theta, points), lower=True)
-            except np.linalg.LinAlgError:
+                with np.errstate(all="ignore"):
+                    c = cho_factor(self.noisy_cov(theta, points), lower=True)
+            except (np.linalg.LinAlgError, ValueError):  # impossible or endless settings
                 return 1e10
             misfit = (e * cho_solve(c, e.T).T).sum() / 2 + len(e) * np.log(np.diag(c[0])).sum()
             return misfit + ((theta - self.START)**2).sum() / 8  # keeps poorly known values sensible
-        self.theta = minimize(cost, self.START, method="L-BFGS-B", options=dict(maxiter=60)).x
+        best = minimize(cost, self.START, method="L-BFGS-B", options=dict(maxiter=60))
+        assert best.fun <= cost(self.START) and np.isfinite(best.x).all()
+        self.theta = best.x
         return self
 
     def fit(self, points, reading):
