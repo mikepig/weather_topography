@@ -56,6 +56,7 @@ python figures.py
 ## Keep in mind
 
 - One variable (monthly mean temperature) and three years.
+- Reruns on the same machine give the same test scores. On another machine, single predictions can move by about 0.1 °C and the scores by a few thousandths.
 - The new model needs station readings for the month being mapped.
 - PRISM uses the same stations, so the hidden-station test is the fair one. The PRISM maps are only for comparison.
 - On the Uinta Basin floor in winter, stations only (1.1 °C) still beats the new model (1.4 °C), and the new map shows less cold there than PRISM.

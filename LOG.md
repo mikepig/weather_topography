@@ -66,3 +66,4 @@ Major and medium changes, newest at the bottom.
 - Correction: experiments first gave 1.05 C for the blend on 2022-2023. The final code gives 1.06. The experiments drew their random station groups from a slightly different station list. Same-group comparisons are unchanged, so the choice of model stands.
 - Maps of the whole West for 2021 (1.29 million 1-mile cells). Against PRISM: NOAA grid 2.08 C, round one 2.01, blend 1.01. PRISM uses the same stations, so this is a comparison, not proof.
 - The new map shows the Uinta Basin cold pool that round one missed, but weaker than PRISM does.
+- Grill: a clean copy passed all 20 checks, but some blend predictions moved by up to 0.38 C. Cause: with several processor threads, rounding tips some tree decisions. The score moves by at most 0.004 C. The test now uses one thread per worker and repeats exactly (checked on one of the ten groups).

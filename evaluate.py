@@ -9,7 +9,7 @@ import sys
 
 import numpy as np
 import pandas as pd
-from joblib import Parallel, delayed
+from joblib import Parallel, delayed, parallel_config
 
 import learn
 import models
@@ -149,8 +149,10 @@ def run(d, target_years, size, jobs=2):
     """Predict every station from models that never saw its block."""
     fold = groups(d, size)
     teach, now = d.year.isin(DEV_YEARS), d.year.isin(target_years)
-    parts = Parallel(jobs, verbose=5)(delayed(predict)(
-        d[teach & (fold != k)], d[now & (fold != k)], d[now & (fold == k)], size) for k in range(10))
+    # One thread each: with more, rounding can tip a tree decision and results stop repeating exactly.
+    with parallel_config("loky", inner_max_num_threads=1):
+        parts = Parallel(jobs, verbose=5)(delayed(predict)(
+            d[teach & (fold != k)], d[now & (fold != k)], d[now & (fold == k)], size) for k in range(10))
     return pd.concat(parts).sort_index()
 
 
