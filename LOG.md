@@ -110,3 +110,20 @@ Major and medium changes, newest at the bottom.
 - The first test run stopped with an error before giving any score: the tuning of the station field tried endless settings. Such steps are now rejected like other impossible ones. Settings that worked before are not affected.
 - The second test run also stopped before giving any score: for a few groups the tuning set station noise to almost zero, and two stations at the same spot then make the matrix unsolvable. Station noise is now at least 0.16 C, the rounding error of readings in whole F. The monthly model is not affected.
 - The 2022-2023 scores are run again with this final code.
+- Scores for 2022-2023 with the final code are the same to about 0.001 C and give the same choice (1.571, with measured snow 1.567).
+
+### Daily temperature: test on 2020 (looked at once, nothing in the model changed afterwards)
+- 3,061 hidden stations, all 365 usable days, 1,046,202 station-days.
+- Error of the daily mean: NOAA grid 3.02 C, best formula of round one 2.59, stations only 1.76, with the valley measure 1.67, new model without NOAA 1.62, **new model 1.59** (95% interval 1.56 to 1.62). On 2022-2023 it was 1.57.
+- Highs 1.83 C, lows 2.45 C. Remote test (35 km): daily mean 1.68 C.
+- The new model beats stations only by 0.17 C (0.15 to 0.19). NOAA fields are worth 0.03 C (0.02 to 0.04).
+- The two new ideas help very little: both station fields 0.005 C, measured snow another 0.003 C.
+- 107 pairs of stations under 3 km and 50 m of height apart differ by 1.55 C in the daily mean (highs 1.89, lows 2.45). The error of the model is about that size.
+- Averaged to months the error is 1.04 C, in a year the monthly model never saw. The monthly model had 1.03 C in 2021.
+- Uinta Basin floor in winter (8 stations): NOAA grid 3.60 C, new model 2.13, stations only 1.87. Still open.
+
+### Daily maps
+- Two days of 2020 picked by rule: 2020-02-02 (strongest cold pool in the basin) and 2020-08-17 (hottest day of the West).
+- Daily mean against PRISM: 2.13 and 1.57 C (NOAA grid 2.98 and 2.95).
+- Grill: the low of 2020-02-02 differs from PRISM by 4.5 C. Cause: the day. A PRISM day ends at 12 UTC (5 am), and a cold front came that evening. Midnight-to-midnight stations are 4.0 C below PRISM on that day, morning-read stations 0.6 C.
+- The new map shows the Uinta cold pool, but is too warm at its very bottom: Ouray measured -10.6 C, the map says -8.2 C.

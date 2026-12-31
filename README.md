@@ -52,7 +52,8 @@ Error (RMSE, °C) on every day of 2020, a year that was not used to build the mo
 - Two stations less than 3 km apart already differ by about 1.55 °C on a typical day. The remaining error is about that size.
 - Averaged to months, the error is 1.04 °C. The monthly model had 1.03 °C in 2021.
 - In remote places (nearest station about 35 km away) the error is 1.68 °C.
-- NOAA's daily grid has no highs and lows, only the mean.
+- NOAA's daily grid has no highs and lows, only the mean. Its fields improve the new model by just 0.03 °C.
+- Daily maps against PRISM on two days: 2.13 and 1.57 °C (NOAA grid 2.98 and 2.95). PRISM's day ends at 5 am, so its lows can belong to another night.
 
 ## How the new model works
 
@@ -72,7 +73,7 @@ python maps.py            # the slowest step, about 1 hour
 python figures.py
 
 # daily, after download.py
-python daily_download.py  # about 330 MB, 40 minutes or more
+python daily_download.py  # about 330 MB. NOAA is slow: 40 minutes or more
 python daily.py table
 python check_daily.py
 python daily.py dev       # 2022-2023, about 30 minutes
