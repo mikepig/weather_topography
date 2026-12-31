@@ -78,8 +78,11 @@ def readings():
 
 # --- NOAA fields --------------------------------------------------------------------
 
-def local_days(year):
-    """NARR for local days. A NARR day ends at 00 UTC, about 17:00 in the West, so 7 of 24 hours come from the next."""
+def local_days(year, days=None):
+    """NARR for local days. A NARR day ends at 00 UTC, about 17:00 in the West, so 7 of 24 hours come from the next.
+
+    days: keep only these, to save memory.
+    """
     ds = xr.load_dataset(DAILY / f"narr_{year}.nc")
     after = DAILY / f"narr_{year + 1}.nc"
     if after.exists():
@@ -89,7 +92,8 @@ def local_days(year):
             v = ds[k].values
             v[:-1] = v[:-1] * np.float32(17 / 24) + v[1:] * np.float32(7 / 24)
     ds["wspd"] = np.hypot(ds.u, ds.v)
-    return models.Coarse(ds.isel(time=slice(0, -1)))
+    ds = ds.isel(time=slice(0, -1))
+    return models.Coarse(ds if days is None else ds.sel(time=days))
 
 
 def describe(c, day, lon, lat, z):
@@ -254,7 +258,7 @@ class Recipe:
         for name, columns in PLACES.items():
             fit = Field(self.theta[name, self.t.season[d]]).fit(self.places[name][i], self.obs[i, d])
             got[name] = fit.predict(points[:, :len(columns)])
-        snow = np.concatenate([self.snow_near(d, self.weights(points=q)) for q in np.array_split(points[:, :3], len(points) // 5000 + 1)])
+        snow = np.concatenate([self.snow_near(d, self.weights(points=q)) for q in np.array_split(points[:, :3], len(points) // 2000 + 1)])
         full = self.finish(inputs.reset_index(drop=True), got | dict(zip(SNOW, snow.T)))
         return {m: got[m] if m in got else got["valley"] + self.trees[m].predict(full[self.columns(m)]) for m in self.want}
 

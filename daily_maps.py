@@ -11,7 +11,6 @@ import xarray as xr
 from joblib import Parallel, delayed, parallel_config
 
 import daily
-import download
 import maps
 from config import DAILY, DAILY_DEV, DAILY_TEST, RESULTS
 from evaluate import BLOCKS
@@ -42,7 +41,9 @@ def main():
     for d in days:
         for what, kind, stamp in (("low", "tmin", t.days[d]), ("high", "tmax", t.days[d] + pd.Timedelta("1D"))):
             files[d, what] = DAILY / f"prism_{kind}_{stamp:%Y%m%d}.nc"
-            download.save_prism(kind, f"{stamp:%Y%m%d}", files[d, what])
+            if not files[d, what].exists():
+                import download
+                download.save_prism(kind, f"{stamp:%Y%m%d}", files[d, what])
 
     land = Terrain()
     lat, lon, z = maps.cells(land)
@@ -53,15 +54,15 @@ def main():
     print(f"{use.sum()} map cells", flush=True)
     shape = pd.DataFrame(land.features(glon, glat, gz)).assign(z=gz).astype("float32")
     del land
-    c = daily.local_days(DAILY_TEST)
+    c = daily.local_days(DAILY_TEST, t.days[np.sort(days)])
     x, y = (a / 1e3 for a in c.to_xy(glon, glat))
 
     everyone, teach = np.ones(len(t.sites), bool), np.flatnonzero(np.isin(t.days.year, DAILY_DEV))
     with parallel_config("loky", inner_max_num_threads=1):
         recipes = dict(zip(("high", "low"), Parallel(2)(delayed(daily.Recipe)(
             t, w, everyone, teach, BLOCKS["main"], ("valley", BEST)) for w in ("high", "low"))))
-        for r in recipes.values():
-            r.cached = None, None
+        for r in recipes.values():  # lighter to hand over
+            r.cached, r.t.noaa = (None, None), None
 
         def one(d, i):
             noaa = pd.DataFrame(daily.describe(c, t.days[d], glon[i], glat[i], gz[i]))
