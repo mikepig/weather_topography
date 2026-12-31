@@ -63,15 +63,14 @@ def stations():
     st.sort_values("STATION").to_csv(DAILY / "stations.csv", index=False)
 
 
-def readings():
+def readings(wanted=DAILY_YEARS, path=DAILY / "readings.nc"):
     """Highs, lows, snow depth and reading hour, as reported. Values NOAA flagged as wrong are left out."""
     ids = pd.read_csv(DAILY / "stations.csv").STATION
     years = []
-    for year in DAILY_YEARS:
+    for year in wanted:
         with tempfile.TemporaryDirectory() as tmp:
-            path = fetch(f"{GHCN}csv.gz/by_year/{year}.csv.gz", tmp)
             parts = []
-            with gzip.open(path) as f:
+            with gzip.open(fetch(f"{GHCN}csv.gz/by_year/{year}.csv.gz", tmp)) as f:
                 for c in pd.read_csv(f, header=0, names=["STATION", "date", "element", "value", "m", "flag", "s", "hour"],
                                      dtype=dict(STATION=str, date=str, element=str, m=str, flag=str, s=str, hour=str),
                                      chunksize=4_000_000):
@@ -90,7 +89,7 @@ def readings():
                                 dict(station=ids.values.astype(str), time=days)))
         print("  readings", year, int(np.isfinite(years[-1].TMAX).sum()), flush=True)
     pack = {k: dict(zlib=True, dtype="int16", scale_factor=np.float32(ELEMENTS.get(k, 1)), _FillValue=-32768) for k in (*ELEMENTS, "HOUR")}
-    xr.concat(years, "time").to_netcdf(DAILY / "readings.nc", encoding=pack)
+    xr.concat(years, "time").to_netcdf(path, encoding=pack)
 
 
 def station_terrain():

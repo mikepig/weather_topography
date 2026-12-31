@@ -55,29 +55,32 @@ class StationField:
         return (p["wide_sd"]**2 * np.exp(-km / p["wide_km"]) + p["local_sd"]**2 * np.exp(-local)
                 + p["slope_sd"]**2 * height * np.exp(-km / p["slope_km"]))
 
-    def noisy_cov(self, theta, a):
+    def noisy_cov(self, theta, a, rough=None):
+        """rough: True for stations that get extra noise, the tenth number in theta."""
         noise = max(np.exp(theta[self.NAMES.index("noise_sd")]), self.least_noise)
-        return self.cov(theta, a, a) + noise**2 * np.eye(len(a))
+        extra = 0 if rough is None else np.exp(2 * theta[len(self.NAMES)]) * rough
+        return self.cov(theta, a, a) + np.diag(noise**2 * np.ones(len(a)) + extra)
 
     @staticmethod
     def line(p):
         return np.column_stack([np.ones(len(p)), (p[:, 2] - 1500) / 1000])
 
-    def tune(self, points, readings):
+    def tune(self, points, readings, rough=None):
         """Fit the covariance by maximum likelihood. readings: one row per month, no gaps."""
+        start = self.START if rough is None else np.append(self.START, 0)
         x = self.line(points)
         e = readings - (x @ np.linalg.lstsq(x, readings.T, rcond=None)[0]).T
 
         def cost(theta):
             try:
                 with np.errstate(all="ignore"):
-                    c = cho_factor(self.noisy_cov(theta, points), lower=True)
+                    c = cho_factor(self.noisy_cov(theta, points, rough), lower=True)
             except (np.linalg.LinAlgError, ValueError):  # impossible or endless settings
                 return 1e10
             misfit = (e * cho_solve(c, e.T).T).sum() / 2 + len(e) * np.log(np.diag(c[0])).sum()
-            return misfit + ((theta - self.START)**2).sum() / 8  # keeps poorly known values sensible
-        best = minimize(cost, self.START, method="L-BFGS-B", options=dict(maxiter=60))
-        assert best.fun <= cost(self.START) and np.isfinite(best.x).all()
+            return misfit + ((theta - start)**2).sum() / 8  # keeps poorly known values sensible
+        best = minimize(cost, start, method="L-BFGS-B", options=dict(maxiter=60))
+        assert best.fun <= cost(start) and np.isfinite(best.x).all()
         self.theta = best.x
         return self
 
@@ -98,6 +101,7 @@ class StationField:
 def leave_out(cov, line, reading, group):
     """Kriging prediction of each station from all stations outside its group, using one inverse.
 
+    reading: one column, or one column per group with the readings that count when that group is hidden.
     Same numbers as fitting again without each group (Dubrule 1983, doi:10.1007/BF01033232).
     """
     inv, bad = lapack.dpotri(cho_factor(cov, lower=True, check_finite=False)[0], lower=1)
@@ -105,8 +109,9 @@ def leave_out(cov, line, reading, group):
     inv = np.tril(inv) + np.tril(inv, -1).T
     w = inv @ line
     inv -= w @ np.linalg.solve(line.T @ w, w.T)
-    left, out = inv @ reading, np.empty(len(reading))
+    reading = np.broadcast_to(reading.reshape(len(line), -1), (len(line), group.max() + 1))
+    left, out = inv @ reading, np.empty(len(line))
     for g in np.unique(group):
         i = np.flatnonzero(group == g)
-        out[i] = reading[i] - np.linalg.solve(inv[np.ix_(i, i)], left[i])
+        out[i] = reading[i, g] - np.linalg.solve(inv[np.ix_(i, i)], left[i, g])
     return out

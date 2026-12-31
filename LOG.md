@@ -127,3 +127,22 @@ Major and medium changes, newest at the bottom.
 - Daily mean against PRISM: 2.13 and 1.57 C (NOAA grid 2.98 and 2.95).
 - Grill: the low of 2020-02-02 differs from PRISM by 4.5 C. Cause: the day. A PRISM day ends at 12 UTC (5 am), and a cold front came that evening. Midnight-to-midnight stations are 4.0 C below PRISM on that day, morning-read stations 0.6 C.
 - The new map shows the Uinta cold pool, but is too warm at its very bottom: Ouray measured -10.6 C, the map says -8.2 C.
+
+### Hourly data: what a "day" is
+- Slid a 24-hour window over hourly readings of 2022 to see which hours each network's daily high and low cover. Airports (340 stations), snow stations (40, sample) and fire-weather stations (9, sample): midnight to midnight, local standard time, within about an hour.
+- **Correction of an earlier note:** I wrote that these networks cut the day at different hours. That is wrong. Only the volunteer stations differ (45% of all stations, read at 7 am, 5 pm and so on).
+- At 341 airports, the low of a day that ends at 7 am differs from the midnight-to-midnight low by 2.0 C on a typical day (3.1 in winter). For a day that ends at 5 pm: low 1.4, high 1.6.
+- So until now 45% of the stations, in the model and in the score, had lows from partly different hours.
+- Sources: airports from NOAA GHCNh, snow stations from the USDA (NRCS AWDB), fire-weather sample from the Iowa Environmental Mesonet. Its server asked to slow down after 9 stations, so I stopped. The interagency fire-weather archive (FEMS) is not used: its rules keep the full history for signed-in users.
+
+### Hourly data: test plan (written before any score)
+- Truth: only stations with a midnight-to-midnight day (airport, snow, fire weather, and volunteers read at midnight). They are hidden in blocks as before.
+- Ways to use the volunteer stations as input: (A) as reported, which is the daily model until now, (B) leave them out, (C) move them to the midnight day with the hourly readings of visible stations nearby, (D) as C, and let the model give volunteers a larger noise.
+- The correction may only use visible stations. Volunteers stay what they are: real readings, moved by a difference that was measured nearby. They are never used as truth.
+- Choose on 2022-2023 (learn from one year, score the other, every fifth day) by the error of high and low together, with the station field alone. If two are within 0.01 C, take the simpler one.
+- Then test A and the choice once, with the full model, on 2019. That year has not been used for anything in this project. Every second day, to save time.
+- NOAA's 3-hourly grid now gives a high and a low as well, so the plain NOAA grid can be scored on all three.
+- Always reported apart: the Uinta Basin floor in winter.
+- Added `hourly_download.py`, `hourly.py`, `check_hourly.py`. Hourly readings come from about 1,040 stations a year (350 airports, 690 snow stations).
+- Reach of the day correction, tried on 977 hourly stations of 2022 with the neighbours in the same block hidden: 60 km and 300 m of height was the best of 20 settings. A 7 am low is then 1.23 C from the midnight-to-midnight low instead of 1.95, a 5 pm high 0.81 instead of 1.43 (airports).
+- Table built: 3,174 stations, 182 days of 2019 and 145 of 2022-2023. All checks pass, also those of the daily study.

@@ -38,9 +38,12 @@ def match(a, b):
     return np.corrcoef(a[ok], b[ok])[0, 1] if ok.sum() > 60 else np.nan
 
 
-def readings():
-    """Stations, days, and highs, lows and snow depth on local days (stations x days)."""
-    r = xr.load_dataset(DAILY / "readings.nc")
+def readings(r=None, years=DAILY_YEARS, hours=False):
+    """Stations, days, and highs, lows and snow depth on local days (stations x days).
+
+    hours: also give the hour of the day at which each station is read (24: midnight, -1: not known).
+    """
+    r = xr.load_dataset(DAILY / "readings.nc") if r is None else r
     st = pd.read_csv(DAILY / "stations.csv").merge(
         pd.read_csv(DAILY / "station_terrain.csv")[["STATION", "TERRAIN"]], on="STATION", validate="1:1")
     assert (st.STATION.values == r.station.values).all()
@@ -51,10 +54,11 @@ def readings():
     moved = np.full_like(high, np.nan)
     moved[:, has_next] = high[:, np.flatnonzero(has_next) + 1]
     departure = lambda a: a - pd.DataFrame(a.T).rolling(31, center=True, min_periods=10).mean().values.T
-    wrong = 0
-    for year in DAILY_YEARS:
+    wrong, read_at = 0, np.empty(high.shape, "int8")
+    for year in years:
         c = np.flatnonzero(days.year == year)
         hour = np.nanmedian(np.where(np.isfinite(r.HOUR.values[:, c]).any(axis=1)[:, None], r.HOUR.values[:, c], -1), axis=1)
+        read_at[:, c] = hour[:, None]
         early = (hour >= 4) & (hour < 11)  # read in the morning: the high is yesterday's
         high[np.ix_(early, c)] = moved[np.ix_(early, c)]
 
@@ -73,7 +77,8 @@ def readings():
     high[gone], low[gone] = np.nan, np.nan
     good = ((st.ELEVATION - st.TERRAIN).abs() <= MAX_ELEVATION_ERROR).values & np.isfinite(high).any(axis=1)
     print(f"{good.sum()} of {len(st)} stations usable", flush=True)
-    return st[good].reset_index(drop=True), days, high[good], low[good], snow[good]
+    out = st[good].reset_index(drop=True), days, high[good], low[good], snow[good]
+    return (*out, read_at[good]) if hours else out
 
 
 # --- NOAA fields --------------------------------------------------------------------

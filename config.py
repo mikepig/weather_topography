@@ -19,3 +19,8 @@ DAILY = DATA.parent / "daily"
 DAILY_DEV = (2022, 2023)  # used to build and choose models
 DAILY_TEST = 2020         # looked at once, at the end
 DAILY_YEARS = (DAILY_TEST, *DAILY_DEV)
+
+# Hourly study: the same day for every station
+HOURLY = DATA.parent / "hourly"
+HOURLY_TEST = 2019        # looked at once, at the end
+HOURLY_YEARS = (HOURLY_TEST, *DAILY_DEV)
