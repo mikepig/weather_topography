@@ -62,4 +62,4 @@ python figures.py
 - Open problem: the Uinta Basin floor in winter. The new model (1.7 °C over three winters) beats the NOAA grid (5.1 °C) but not stations only (1.3 °C). NOAA's snow is missing there in the coldest winter, and the model lets warm mountain stations count too much. Details in `LOG.md`.
 - 225 stations were left out because their listed height is more than 100 m off the terrain.
 
-Rules are in `HARNESS.md`, changes in `LOG.md`, sources of the methods in `models.py` and `learn.py`. Round one (three regions, 2023) is in `results/round1` and commit `072daf7`.
+Changes are in `LOG.md`, sources of the methods in `models.py` and `learn.py`. Round one (three regions, 2023) is in `results/round1` and commit `072daf7`.

@@ -77,3 +77,4 @@ Major and medium changes, newest at the bottom.
 - Tried and rejected: measuring the valley over 60 or 100 km instead of 30. Worse in the basin (2.06 and 1.90) and in the whole West.
 - Ideas to try: measured station snow instead of NARR snow, and sharper settings inside closed basins.
 - The model has not been changed. The basin gets its own score in every later test.
+- `HARNESS.md` is now a local file, ignored by git. The rules still apply.
