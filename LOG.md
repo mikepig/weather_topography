@@ -100,3 +100,10 @@ Major and medium changes, newest at the bottom.
 - Tried on 2 of 10 groups of 2022-2023 and rejected: splitting each day into a monthly part and a daily departure. No gain (highs 1.78 and 1.78, lows 2.50 and 2.51).
 - Added `daily.py` (model and scoring), `daily_maps.py`, `check_daily.py`. All checks pass, including that hidden stations cannot influence their own prediction.
 - Leaving out a whole group of stations now takes one matrix inverse instead of a new fit (Dubrule 1983). Same numbers to 13 digits, about five times faster.
+
+### Daily temperature: choice on 2022-2023
+- 407,883 station-days, 3,174 hidden stations. Error of the daily mean: NOAA grid 3.09 C, best formula of round one 2.71, stations only 1.72, with the valley measure 1.65, blend as in the monthly model 1.58, with measured snow 1.58, with both station fields 1.57, with both ideas 1.57 (1.566 against 1.571).
+- **Chosen by the rule written before: `blend_both`** (the trees see the station field with and without the valley measure). Adding measured snow is only 0.005 C better, so the simpler one wins.
+- Highs are easier than lows: 1.83 and 2.40 C.
+- Uinta Basin floor in winter (9 stations, 282 station-days): NOAA grid 6.6 C, stations only 2.4, chosen model 2.7, with measured snow as well 2.5. Both ideas help there, but the basin problem is not solved.
+- 2020 has not been looked at.

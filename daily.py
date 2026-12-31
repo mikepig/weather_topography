@@ -24,7 +24,7 @@ EVERY = 5  # development uses every fifth day
 PLACES = {"plain": evaluate.PLACE[:3], "valley": evaluate.PLACE}
 SNOW = ["snow_share", "snow_depth"]  # measured at nearby stations
 MODELS = ("plain", "valley", "blend_no_noaa", "blend", "blend_snow", "blend_both", "blend_snow_both")
-BEST = "blend"  # to be chosen on 2022-2023
+BEST = "blend_both"  # chosen on 2022-2023
 BASIN = dict(south=39.9, north=40.7, west=-110.7, east=-109.2, top=1700)  # Uinta Basin floor
 
 
