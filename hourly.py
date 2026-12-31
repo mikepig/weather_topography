@@ -30,7 +30,7 @@ import models
 from config import DAILY, DAILY_DEV, HOURLY, HOURLY_TEST, HOURLY_YEARS, RESULTS
 
 MODES = ("as_reported", "no_volunteers", "corrected", "corrected_noise")
-CHOICE = "corrected"  # to be chosen on 2022-2023
+CHOICE = "corrected_noise"  # chosen on 2022-2023
 NEAR_KM, NEAR_M = 60, 300  # how fast an hourly station counts less with distance and with height difference
 MOST_GAP = 2  # hours that may be missing from a day
 

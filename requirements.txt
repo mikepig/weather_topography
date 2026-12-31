@@ -12,3 +12,4 @@ rasterio
 scikit-learn
 joblib
 pillow
+pyarrow

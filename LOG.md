@@ -146,3 +146,10 @@ Major and medium changes, newest at the bottom.
 - Added `hourly_download.py`, `hourly.py`, `check_hourly.py`. Hourly readings come from about 1,040 stations a year (350 airports, 690 snow stations).
 - Reach of the day correction, tried on 977 hourly stations of 2022 with the neighbours in the same block hidden: 60 km and 300 m of height was the best of 20 settings. A 7 am low is then 1.23 C from the midnight-to-midnight low instead of 1.95, a 5 pm high 0.81 instead of 1.43 (airports).
 - Table built: 3,174 stations, 182 days of 2019 and 145 of 2022-2023. All checks pass, also those of the daily study.
+
+### Hourly data: choice on 2022-2023
+- 252,903 station-days at 1,790 hidden stations with a midnight day, station field alone. Error of high and low together: (A) as reported 2.051 C, (B) without volunteers 2.034, (C) moved to the midnight day 2.033, (D) moved and with their own noise 2.019.
+- **Chosen by the rule written before: D** (0.014 C better than C).
+- The gain is small: lows 2.39 to 2.35 C, highs 1.65 to 1.63 C. Different days were not the main reason why lows are hard.
+- The basin has only one station with a midnight day on its floor (35 days here). There A and C do better (3.0 and 2.9 C) than D (3.4), and leaving volunteers out is far worse (6.0). The basin depends on its volunteers.
+- 2019 has not been looked at.
