@@ -7,6 +7,7 @@ python daily.py test    learn from 2022-2023, score every day of 2020. Looked at
 Writes data/daily/predictions_<run>_<block>.nc and results/daily_scores_<run>.csv
 """
 import sys
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -25,6 +26,7 @@ PLACES = {"plain": evaluate.PLACE[:3], "valley": evaluate.PLACE}
 SNOW = ["snow_share", "snow_depth"]  # measured at nearby stations
 MODELS = ("plain", "valley", "blend_no_noaa", "blend", "blend_snow", "blend_both", "blend_snow_both")
 BEST = "blend_both"  # chosen on 2022-2023
+Field = partial(learn.StationField, least_noise=0.16)  # many stations round to whole deg F: 0.56 C / sqrt(12)
 BASIN = dict(south=39.9, north=40.7, west=-110.7, east=-109.2, top=1700)  # Uinta Basin floor
 
 
@@ -147,7 +149,7 @@ class Recipe:
                 o = self.obs[np.ix_(self.use, teach[table.season[teach] == season])]
                 full = np.flatnonzero(np.isfinite(o).all(axis=1))
                 pick = np.sort(np.random.default_rng(0).permutation(full)[:400])
-                self.theta[name, season] = learn.StationField().tune(points[self.use[pick]], o[pick].T).theta
+                self.theta[name, season] = Field().tune(points[self.use[pick]], o[pick].T).theta
 
         inner = np.full(len(s), -1)  # to see what the field says where it has no station: hide one fifth at a time
         inner[self.use] = evaluate.groups(s.iloc[self.use], size, k=5, seed=1)
@@ -180,7 +182,7 @@ class Recipe:
         """Covariance between all stations for the season of day d. Only the last one is kept."""
         key = name, self.t.season[d]
         if self.cached[0] != key:
-            self.cached = key, learn.StationField().noisy_cov(self.theta[key], self.places[name])
+            self.cached = key, Field().noisy_cov(self.theta[key], self.places[name])
         return self.cached[1]
 
     def weights(self, i=None, points=None):
@@ -250,7 +252,7 @@ class Recipe:
         points = np.c_[x, y, z, inputs.share_higher_30km]
         i, got = self.seen(d), {}
         for name, columns in PLACES.items():
-            fit = learn.StationField(self.theta[name, self.t.season[d]]).fit(self.places[name][i], self.obs[i, d])
+            fit = Field(self.theta[name, self.t.season[d]]).fit(self.places[name][i], self.obs[i, d])
             got[name] = fit.predict(points[:, :len(columns)])
         snow = np.concatenate([self.snow_near(d, self.weights(points=q)) for q in np.array_split(points[:, :3], len(points) // 5000 + 1)])
         full = self.finish(inputs.reset_index(drop=True), got | dict(zip(SNOW, snow.T)))

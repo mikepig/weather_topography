@@ -41,8 +41,8 @@ class StationField:
     NAMES = ("wide_sd", "wide_km", "local_sd", "local_km", "local_m", "slope_sd", "slope_km", "noise_sd", "local_share")
     START = np.log([1.0, 400, 1.0, 60, 400, 0.5, 300, 0.7, 1.0])
 
-    def __init__(self, theta=None):
-        self.theta = self.START if theta is None else theta
+    def __init__(self, theta=None, least_noise=0):
+        self.theta, self.least_noise = self.START if theta is None else theta, least_noise
 
     @staticmethod
     def cov(theta, a, b):
@@ -56,7 +56,8 @@ class StationField:
                 + p["slope_sd"]**2 * height * np.exp(-km / p["slope_km"]))
 
     def noisy_cov(self, theta, a):
-        return self.cov(theta, a, a) + np.exp(2 * theta[self.NAMES.index("noise_sd")]) * np.eye(len(a))
+        noise = max(np.exp(theta[self.NAMES.index("noise_sd")]), self.least_noise)
+        return self.cov(theta, a, a) + noise**2 * np.eye(len(a))
 
     @staticmethod
     def line(p):
