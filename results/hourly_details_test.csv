@@ -1,0 +1,40 @@
+group,what,stations,n,noaa.grid,as_reported.model,corrected_noise.model,difference
+"airports, midnight day",mean,346,61326,2.615,1.395,1.363,
+"airports, midnight day",high,346,61326,3.611,1.467,1.428,
+"airports, midnight day",low,346,61326,4.033,2.162,2.096,
+"fire weather, midnight day",mean,667,120041,2.911,1.431,1.406,
+"fire weather, midnight day",high,667,120041,3.988,1.625,1.6,
+"fire weather, midnight day",low,667,120041,3.717,2.251,2.211,
+"snow, midnight day",mean,709,126816,2.9,1.32,1.306,
+"snow, midnight day",high,709,126816,3.492,1.612,1.606,
+"snow, midnight day",low,709,126816,4.029,2.017,1.994,
+"volunteers, midnight day",mean,57,9788,2.634,1.501,1.455,
+"volunteers, midnight day",high,57,9788,3.496,1.636,1.594,
+"volunteers, midnight day",low,57,9788,3.608,2.375,2.31,
+"volunteers, other day (own reading as truth)",mean,1253,206626,3.014,1.794,1.903,
+"volunteers, other day (own reading as truth)",high,1253,206626,4.231,2.149,2.176,
+"volunteers, other day (own reading as truth)",low,1253,206626,4.793,2.641,2.886,
+"basin floor in winter, midnight day",mean,1,44,2.354,1.565,1.575,
+"basin floor in winter, midnight day",high,1,44,3.041,1.268,1.551,
+"basin floor in winter, midnight day",low,1,44,4.788,2.558,2.292,
+"basin floor in winter, other day (own reading as truth)",mean,8,319,3.348,2.372,2.653,
+"basin floor in winter, other day (own reading as truth)",high,8,319,3.462,1.902,1.997,
+"basin floor in winter, other day (own reading as truth)",low,8,319,6.175,3.697,4.174,
+"quarter 1 from summit to valley, midnight day",mean,447,79626,3.248,1.247,1.233,
+"quarter 1 from summit to valley, midnight day",high,447,79626,3.431,1.599,1.58,
+"quarter 1 from summit to valley, midnight day",low,447,79626,3.909,1.805,1.793,
+"quarter 2 from summit to valley, midnight day",mean,445,79425,2.554,1.367,1.348,
+"quarter 2 from summit to valley, midnight day",high,445,79425,2.984,1.614,1.608,
+"quarter 2 from summit to valley, midnight day",low,445,79425,3.766,2.116,2.082,
+"quarter 3 from summit to valley, midnight day",mean,444,79490,2.567,1.403,1.381,
+"quarter 3 from summit to valley, midnight day",high,444,79490,3.607,1.543,1.519,
+"quarter 3 from summit to valley, midnight day",low,444,79490,3.753,2.208,2.171,
+"quarter 4 from summit to valley, midnight day",mean,443,79430,2.945,1.503,1.469,
+"quarter 4 from summit to valley, midnight day",high,443,79430,4.622,1.607,1.575,
+"quarter 4 from summit to valley, midnight day",low,443,79430,4.166,2.415,2.347,
+"pairs of neighbours, both with a midnight day",mean,32,5596,,,,1.017
+"pairs of neighbours, both with a midnight day",high,32,5596,,,,1.557
+"pairs of neighbours, both with a midnight day",low,32,5596,,,,1.27
+"pairs of neighbours, one with another day",mean,55,8324,,,,1.73
+"pairs of neighbours, one with another day",high,55,8324,,,,1.899
+"pairs of neighbours, one with another day",low,55,8324,,,,2.903

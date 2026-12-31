@@ -164,7 +164,7 @@ Major and medium changes, newest at the bottom.
 - **So the main effect of hourly data is a fairer truth, not a better model.** The old model has an error of 2.15 C for lows at midnight stations, and 2.64 C at volunteers with another day. Last round's 2.45 C mixed the two.
 - **Correction:** I wrote that the daily error is about the size of the difference between neighbouring stations. With the same day that is no longer true for lows: 32 pairs that share the midnight day differ by 1.27 C (mean 1.02, highs 1.56), 55 pairs with one volunteer of another day by 2.90 C. Lows still have room to improve.
 - My guess that hourly data would help the basin was wrong. Uinta Basin floor in winter: one station with a midnight day (Vernal airport, 44 days). Mean 1.57 C with A and with D, lows 2.56 to 2.29, highs 1.27 to 1.55. That is too little to judge. In the remote test the model (2.84) is worse there than the NOAA grid (2.35). With the 8 volunteers' own readings as truth, D looks worse (2.65 against 2.37), which is expected because it predicts another day than they report.
-- The basin has nearly no hourly stations on its floor, so its volunteers are corrected mostly from outside.
+- Vernal airport is also the only hourly station on the basin floor. While it is hidden, the basin's volunteers can only be corrected from stations outside the floor.
 - Grill: two pieces of the station field computed on another machine agree to 0.0004 C.
 - Added `hourly_figures.py` and `python hourly.py details`, which gives the numbers by network, basin and neighbours.
 
