@@ -94,3 +94,9 @@ Major and medium changes, newest at the bottom.
 - New ideas, from the basin problem: (a) snow measured at nearby stations instead of NARR snow, (b) let the trees see the station field with and without the valley measure, so they can choose.
 - Choose by the error of the daily mean over the whole West on 2022-2023. If two are within 0.01 C, take the simpler one.
 - Always reported apart: the Uinta Basin floor in winter.
+- Bug fixed: the readings file could not be opened again (a whole-number scale with missing values).
+- 505 of 10,071 station-years left out because their highs fit the airport stations better on another day. 3,174 stations are usable.
+- Check: daily NARR fields average to NOAA's own monthly file (temperature within 0.003 C). Mixing two UTC days raises the match with stations from 0.83 to 0.87. The best possible mix gives 0.88.
+- Tried on 2 of 10 groups of 2022-2023 and rejected: splitting each day into a monthly part and a daily departure. No gain (highs 1.78 and 1.78, lows 2.50 and 2.51).
+- Added `daily.py` (model and scoring), `daily_maps.py`, `check_daily.py`. All checks pass, including that hidden stations cannot influence their own prediction.
+- Leaving out a whole group of stations now takes one matrix inverse instead of a new fit (Dubrule 1983). Same numbers to 13 digits, about five times faster.

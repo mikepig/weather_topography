@@ -6,7 +6,7 @@ StationField   kriging that spreads station readings to places nearby, at a simi
 trees          boosted trees that learn what the station field gets wrong
 """
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg import cho_factor, cho_solve, lapack
 from scipy.optimize import least_squares, minimize
 from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -89,3 +89,20 @@ class StationField:
     def predict(self, points, chunk=2000):
         return np.concatenate([self.line(p) @ self.beta + self.cov(self.theta, p, self.points) @ self.weight
                                for p in np.array_split(points, max(1, len(points) // chunk))])
+
+
+def leave_out(cov, line, reading, group):
+    """Kriging prediction of each station from all stations outside its group, using one inverse.
+
+    Same numbers as fitting again without each group (Dubrule 1983, doi:10.1007/BF01033232).
+    """
+    inv, bad = lapack.dpotri(cho_factor(cov, lower=True, check_finite=False)[0], lower=1)
+    assert not bad
+    inv = np.tril(inv) + np.tril(inv, -1).T
+    w = inv @ line
+    inv -= w @ np.linalg.solve(line.T @ w, w.T)
+    left, out = inv @ reading, np.empty(len(reading))
+    for g in np.unique(group):
+        i = np.flatnonzero(group == g)
+        out[i] = reading[i] - np.linalg.solve(inv[np.ix_(i, i)], left[i])
+    return out

@@ -6,6 +6,7 @@ import gzip
 import io
 import tempfile
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -88,7 +89,7 @@ def readings():
         years.append(xr.Dataset({k: (("station", "time"), v.values.astype("float32")) for k, v in out.items()},
                                 dict(station=ids.values.astype(str), time=days)))
         print("  readings", year, int(np.isfinite(years[-1].TMAX).sum()), flush=True)
-    pack = {k: dict(zlib=True, dtype="int16", scale_factor=ELEMENTS.get(k, 1), _FillValue=-32768) for k in (*ELEMENTS, "HOUR")}
+    pack = {k: dict(zlib=True, dtype="int16", scale_factor=np.float32(ELEMENTS.get(k, 1)), _FillValue=-32768) for k in (*ELEMENTS, "HOUR")}
     xr.concat(years, "time").to_netcdf(DAILY / "readings.nc", encoding=pack)
 
 
@@ -141,11 +142,14 @@ def narr(year):
     out["z_sfc"], out["lat"], out["lon"], out.attrs = fixed.z_sfc, fixed.lat, fixed.lon, fixed.attrs
     for v in out.variables.values():
         v.encoding, v.attrs = {}, {}
-    pack = {k: dict(zlib=True, complevel=4, dtype="int16", scale_factor=s, _FillValue=-32768) for k, s in STEP.items()}
+    pack = {k: dict(zlib=True, complevel=4, dtype="int16", scale_factor=np.float32(s), _FillValue=-32768) for k, s in STEP.items()}
     out.to_netcdf(DAILY / f"narr_{year}.nc", encoding=pack)
+    for _, path in got:
+        path.unlink()
 
 
 if __name__ == "__main__":
+    warnings.filterwarnings("ignore", message=".*multiple fill values.*")  # both mean missing
     (DAILY / "parts").mkdir(parents=True, exist_ok=True)
     for step, done in [(stations, "stations.csv"), (readings, "readings.nc"), (station_terrain, "station_terrain.csv")]:
         if not (DAILY / done).exists():

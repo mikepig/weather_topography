@@ -24,7 +24,7 @@ from config import AREA, DATA, TEST_YEAR, YEARS
 NARR = "https://downloads.psl.noaa.gov/Datasets/NARR/"
 ETOPO = ("https://www.ngdc.noaa.gov/thredds/dodsC/global/ETOPO2022/15s/"
          "15s_surface_elev_netcdf/ETOPO_2022_v1_15s_{}_surface.nc")
-PRISM = "https://services.nacse.org/prism/data/get/us/800m/tmean/"
+PRISM = "https://services.nacse.org/prism/data/get/us/800m/"
 GHCN = "https://noaa-ghcn-pds.s3.amazonaws.com/"
 GSOM = "https://www.ncei.noaa.gov/access/services/data/v1"
 TILES = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/"
@@ -209,30 +209,35 @@ def station_terrain():
     st[["STATION", "ELEVATION", "TERRAIN"]].round(1).to_csv(DATA / "station_terrain.csv", index=False)
 
 
-def prism():
-    """Each month is a 50 MB file for the whole US. Crop it, then delete it.
+def prism_file(kind, stamp):
+    """One PRISM map, cut to the area. It comes as a 50 MB file for the whole US.
 
     PRISM allows two downloads of the same file per day.
     """
+    r = requests.get(f"{PRISM}{kind}/{stamp}", timeout=600)
+    r.raise_for_status()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "p.zip")
+        with open(path, "wb") as f:
+            f.write(r.content)
+        with rasterio.open(f"zip://{path}!prism_{kind}_us_30s_{stamp}.tif") as src:
+            win = src.window(WEST - .05, SOUTH - .05, EAST + .05, NORTH + .05).round_offsets().round_lengths()
+            a = src.read(1, window=win, masked=True).filled(np.nan).astype("float32")
+            t = src.window_transform(win)
+            lon = t.c + t.a * (np.arange(a.shape[1]) + 0.5)
+            lat = t.f + t.e * (np.arange(a.shape[0]) + 0.5)
+    return xr.DataArray(a, dict(lat=lat, lon=lon), ("lat", "lon"), name=kind).sortby("lat")
+
+
+def save_prism(kind, stamp, path):
+    if not path.exists():
+        prism_file(kind, stamp).to_netcdf(path, encoding={kind: dict(zlib=True, complevel=4)})
+        print("  PRISM", path.name, flush=True)
+
+
+def prism():
     for month in range(1, 13):
-        done = DATA / f"prism_{TEST_YEAR}{month:02d}.nc"
-        if not done.exists():
-            r = requests.get(f"{PRISM}{TEST_YEAR}{month:02d}", timeout=600)
-            r.raise_for_status()
-            stem = f"prism_tmean_us_30s_{TEST_YEAR}{month:02d}"
-            with tempfile.TemporaryDirectory() as tmp:
-                path = os.path.join(tmp, "p.zip")
-                with open(path, "wb") as f:
-                    f.write(r.content)
-                with rasterio.open(f"zip://{path}!{stem}.tif") as src:
-                    win = src.window(WEST - .05, SOUTH - .05, EAST + .05, NORTH + .05).round_offsets().round_lengths()
-                    a = src.read(1, window=win, masked=True).filled(np.nan).astype("float32")
-                    t = src.window_transform(win)
-                    lon = t.c + t.a * (np.arange(a.shape[1]) + 0.5)
-                    lat = t.f + t.e * (np.arange(a.shape[0]) + 0.5)
-            da = xr.DataArray(a, dict(lat=lat, lon=lon), ("lat", "lon"), name="tmean").sortby("lat")
-            da.to_netcdf(done, encoding={"tmean": dict(zlib=True, complevel=4)})
-            print("  PRISM", month, a.shape, flush=True)
+        save_prism("tmean", f"{TEST_YEAR}{month:02d}", DATA / f"prism_{TEST_YEAR}{month:02d}.nc")
 
 
 if __name__ == "__main__":

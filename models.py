@@ -21,8 +21,8 @@ FIXED_LAPSE = 6.5
 class Coarse:
     """The NARR grid, with interpolation in its own map projection."""
 
-    def __init__(self, path=DATA / "narr.nc"):
-        self.ds = ds = xr.load_dataset(path)
+    def __init__(self, ds=None):
+        self.ds = ds = xr.load_dataset(DATA / "narr.nc") if ds is None else ds
         a = ds.attrs
         self.crs = CRS.from_dict(dict(
             proj="lcc", lat_1=50, lat_2=50, lat_0=a["latitude_of_projection_origin"],

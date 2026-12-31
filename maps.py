@@ -25,25 +25,30 @@ def overlap(src, dst):
     return w / w.sum(axis=1, keepdims=True)
 
 
-def prism(month, lat, lon):
+def prism(path, lat, lon):
     """PRISM averaged onto the map cells. Cells that touch the sea or the border stay empty."""
-    p = xr.load_dataarray(DATA / f"prism_{TEST_YEAR}{month:02d}.nc")
+    p = xr.load_dataarray(path)
     a, rows, cols = p.values.astype(float), overlap(p.lat.values, lat), overlap(p.lon.values, lon).T
     known = np.isfinite(a)
     mean, share = rows @ np.where(known, a, 0) @ cols, rows @ known.astype(float) @ cols
     return np.where(share > 0.999, mean, np.nan)
 
 
-def main():
-    land = Terrain()
+def cells(land):
+    """Map cells of 1 arc-minute: latitude, longitude and mean height."""
     south, north, west, east = AREA
     i = np.flatnonzero((land.lat > south) & (land.lat < north))
     j = np.flatnonzero((land.lon > west) & (land.lon < east))
 
     def block(a):
         return a.reshape(len(a) // CELLS, CELLS, -1, CELLS).mean(axis=(1, 3)) if a.ndim == 2 else a.reshape(-1, CELLS).mean(axis=1)
-    lat, lon, z = block(land.lat[i]), block(land.lon[j]), block(land.z[np.ix_(i, j)].astype(float))
-    truth = np.stack([prism(m, lat, lon) for m in range(1, 13)])
+    return block(land.lat[i]), block(land.lon[j]), block(land.z[np.ix_(i, j)].astype(float))
+
+
+def main():
+    land = Terrain()
+    lat, lon, z = cells(land)
+    truth = np.stack([prism(DATA / f"prism_{TEST_YEAR}{m:02d}.nc", lat, lon) for m in range(1, 13)])
     use = np.isfinite(truth).all(axis=0)
     glon, glat = np.meshgrid(lon, lat)
     glon, glat, gz = glon[use], glat[use], z[use]
