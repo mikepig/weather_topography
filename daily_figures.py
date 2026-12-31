@@ -35,7 +35,7 @@ def scores():
         ax.set_axisbelow(True)
         ax.set_xlim(0)
     a, b = (plt.Line2D([], [], marker="o", ls="", mec=GREY, mfc=f, ms=5.5) for f in (GREY, "white"))
-    fig.legend([a, b], ["Typical place", "Remote place"], loc="outside lower center", ncols=2)
+    fig.legend([a, b], ["Typical place (nearest station about 20 km away)", "Remote place (about 35 km)"], loc="outside upper right", ncols=2)
     fig.supxlabel(f"Error at hidden stations on every day of {DAILY_TEST}, RMSE (°C), with 95% interval. Lower is better.", fontsize=10)
     return fig
 

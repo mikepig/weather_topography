@@ -265,7 +265,7 @@ class Recipe:
 
 # --- scoring ----------------------------------------------------------------------------
 
-def run(table, runs, size, want=MODELS, jobs=4, folds=range(10)):
+def run(table, runs, size, want=MODELS, jobs=3, folds=range(10)):
     """Predict every station from models that never saw its block. runs: pairs of days to learn from and to score."""
     fold = evaluate.groups(table.sites, size)
 
