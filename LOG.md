@@ -153,3 +153,22 @@ Major and medium changes, newest at the bottom.
 - The gain is small: lows 2.39 to 2.35 C, highs 1.65 to 1.63 C. Different days were not the main reason why lows are hard.
 - The basin has only one station with a midnight day on its floor (35 days here). There A and C do better (3.0 and 2.9 C) than D (3.4), and leaving volunteers out is far worse (6.0). The basin depends on its volunteers.
 - 2019 has not been looked at.
+
+### Hourly data: test on 2019 (looked at once, nothing in the model changed afterwards)
+- 317,971 station-days (every second day) at 1,779 hidden stations with a midnight day. A = daily model as before, D = volunteers moved to the midnight day and with their own noise.
+- Daily mean: NOAA grid 2.84 C, A 1.38, **D 1.36**. Highs: 3.71, 1.59, **1.57**. Lows: 3.90, 2.15, **2.11**.
+- D against A: mean -0.023 C (95% interval -0.030 to -0.015), highs -0.020 (-0.027 to -0.013), lows -0.040 (-0.053 to -0.025). Better in every network, by 1 to 3%.
+- Remote test: mean 1.48 to 1.45 C, highs 1.74 to 1.71, lows 2.22 to 2.19.
+- Averaged to months: A 0.94 C, D 0.96. No gain, slightly worse. D is a little colder on average (-0.14 C, A -0.09).
+- NOAA's grid now has highs and lows from its 3-hourly values. It is 1.1 C too cold for highs and 1.9 C too warm for lows.
+- **So the main effect of hourly data is a fairer truth, not a better model.** The old model has an error of 2.15 C for lows at midnight stations, and 2.64 C at volunteers with another day. Last round's 2.45 C mixed the two.
+- **Correction:** I wrote that the daily error is about the size of the difference between neighbouring stations. With the same day that is no longer true for lows: 32 pairs that share the midnight day differ by 1.27 C (mean 1.02, highs 1.56), 55 pairs with one volunteer of another day by 2.90 C. Lows still have room to improve.
+- My guess that hourly data would help the basin was wrong. Uinta Basin floor in winter: one station with a midnight day (Vernal airport, 44 days). Mean 1.57 C with A and with D, lows 2.56 to 2.29, highs 1.27 to 1.55. That is too little to judge. In the remote test the model (2.84) is worse there than the NOAA grid (2.35). With the 8 volunteers' own readings as truth, D looks worse (2.65 against 2.37), which is expected because it predicts another day than they report.
+- The basin has nearly no hourly stations on its floor, so its volunteers are corrected mostly from outside.
+- Grill: two pieces of the station field computed on another machine agree to 0.0004 C.
+- Added `hourly_figures.py` and `python hourly.py details`, which gives the numbers by network, basin and neighbours.
+
+### Next ideas (not tested)
+- Lows in valleys are the largest error left (2.35 C in the lowest quarter of terrain, 1.79 C on tops). Hourly data could describe how fast each night cools: wind and clouds at airports.
+- Basin: measured snow at stations instead of NOAA's, and sharper settings inside closed basins.
+- Snow stations: the USDA says the thermometers used there since the 1990s have a bias from a wrong conversion formula, and is correcting old data step by step ([source](https://www.nrcs.usda.gov/resources/guides-and-instructions/air-temperature-bias-correction)). These stations are 40% of the truth in the hourly study. Not corrected here, worth checking first.

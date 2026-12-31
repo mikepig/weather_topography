@@ -7,6 +7,7 @@ python hourly.py table               line everything up (once)
 python hourly.py work <run> [sec]    run: dev, test or remote. Works for sec seconds, then stops.
                                      Start it again to go on
 python hourly.py score <run>         write results/hourly_scores_<run>.csv
+python hourly.py details <run>       by network, in the Uinta Basin, and between neighbours: hourly_details_<run>.csv
 
 Pieces of the work are kept in data/hourly/work.
 """
@@ -22,6 +23,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 from scipy.linalg import cho_factor, cho_solve
+from scipy.spatial import cKDTree
 
 import daily
 import evaluate
@@ -324,10 +326,50 @@ def score(run):
     return out
 
 
+def details(run):
+    """Error by network and in the Uinta Basin, and how much neighbouring stations differ."""
+    t, whats = Table(), ("mean", "high", "low")
+    ways = ["noaa.grid", "as_reported.model", f"{CHOICE}.model"]
+    p = pd.read_parquet(HOURLY / f"predictions_{run}.parquet",
+                        columns=["site", "day", "volunteer", *(f"{m}_{w}" for m in ["obs", *ways] for w in whats)])
+    s, vol, rows = t.sites, p.volunteer.values, []
+    kind = s.STATION.str[2].map({"C": "volunteers", "R": "fire weather", "S": "snow", "W": "airports"}).values[p.site]
+    winter = daily.basin_winter(t, p)
+    groups = {f"{k}, midnight day": (kind == k) & ~vol for k in np.unique(kind)}
+    groups |= {"volunteers, other day (own reading as truth)": (kind == "volunteers") & vol,
+               "basin floor in winter, midnight day": winter & ~vol, "basin floor in winter, other day (own reading as truth)": winter & vol}
+    share = s.share_higher_30km.values[p.site]  # share of the land within 30 km that is higher
+    quarter = np.searchsorted(np.quantile(share[~vol], [.25, .5, .75]), share)
+    groups |= {f"quarter {k + 1} from summit to valley, midnight day": (quarter == k) & ~vol for k in range(4)}
+    for name, m in groups.items():
+        for w in whats:
+            e = p.loc[m, [f"{k}_{w}" for k in ways]].sub(p.loc[m, f"obs_{w}"], axis=0)
+            rows.append(dict(group=name, what=w, stations=p.site[m].nunique(), n=int(m.sum()), **dict(zip(ways, np.sqrt((e**2).mean())))))
+
+    # Neighbours: under 3 km and 50 m of height apart.
+    pair = cKDTree(s[["x", "y"]].values).query_pairs(3, output_type="ndarray")
+    a, b = pair[np.abs(s.z.values[pair[:, 0]] - s.z.values[pair[:, 1]]) <= 50].T
+
+    def full(v):
+        g = np.full((len(s), len(t.days)), np.nan, "float32")
+        g[p.site, p.day] = v
+        return g
+
+    other = full(vol)
+    for name, count in (("pairs of neighbours, both with a midnight day", 0), ("pairs of neighbours, one with another day", 1)):
+        for w in whats:
+            obs = full(p[f"obs_{w}"])
+            d = np.where(other[a] + other[b] == count, obs[a] - obs[b], np.nan)
+            rows.append(dict(group=name, what=w, stations=int(np.isfinite(d).any(axis=1).sum()), n=int(np.isfinite(d).sum()), difference=np.sqrt(np.nanmean(d**2))))
+    out = pd.DataFrame(rows).round(3)
+    out.to_csv(RESULTS / f"hourly_details_{run}.csv", index=False)
+    return out
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "table":
         table()
     elif sys.argv[1] == "work":
         work(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1e9)
     else:
-        print(score(sys.argv[2]).to_string(index=False))
+        print(dict(score=score, details=details)[sys.argv[1]](sys.argv[2]).to_string(index=False))
