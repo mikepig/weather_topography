@@ -67,3 +67,13 @@ Major and medium changes, newest at the bottom.
 - Maps of the whole West for 2021 (1.29 million 1-mile cells). Against PRISM: NOAA grid 2.08 C, round one 2.01, blend 1.01. PRISM uses the same stations, so this is a comparison, not proof.
 - The new map shows the Uinta Basin cold pool that round one missed, but weaker than PRISM does.
 - Grill: a clean copy passed all 20 checks, but some blend predictions moved by up to 0.38 C. Cause: with several processor threads, rounding tips some tree decisions. The score moves by at most 0.004 C. The test now uses one thread per worker and repeats exactly (checked on one of the ten groups).
+
+## 2026-12-31
+### Open problem: Uinta Basin in winter
+- Nine stations on the basin floor (below 1,700 m), winters of 2021-2023. Error: NOAA grid 5.1 C, round one 6.0, blend 1.7, stations only 1.3. Outside winter the blend is at 0.8.
+- Cause 1: the air is upside down. February 2023: floor -12.6 C, stations at 2,000-2,300 m -5.3 C.
+- Cause 2: NARR snow is wrong in the winter of 2022-2023. It shows none in the basin and almost none on Colorado's high mountains, while basin stations measured about 33 cm. The fault is in NOAA's file, not in the download. NARR was 7 to 11 C too warm on the floor in January and February 2023.
+- Cause 3, partly confirmed: the valley measure and the smoother settings that come with it let warm mountain stations count too much on this wide floor. Sharper settings removed about half of the extra error (station field 1.85 to 1.58, against 1.33 without the valley measure).
+- Tried and rejected: measuring the valley over 60 or 100 km instead of 30. Worse in the basin (2.06 and 1.90) and in the whole West.
+- Ideas to try: measured station snow instead of NARR snow, and sharper settings inside closed basins.
+- The model has not been changed. The basin gets its own score in every later test.

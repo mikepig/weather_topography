@@ -59,7 +59,7 @@ python figures.py
 - Reruns on the same machine give the same test scores. On another machine, single predictions can move by about 0.1 °C and the scores by a few thousandths.
 - The new model needs station readings for the month being mapped.
 - PRISM uses the same stations, so the hidden-station test is the fair one. The PRISM maps are only for comparison.
-- On the Uinta Basin floor in winter, stations only (1.1 °C) still beats the new model (1.4 °C), and the new map shows less cold there than PRISM.
+- Open problem: the Uinta Basin floor in winter. The new model (1.7 °C over three winters) beats the NOAA grid (5.1 °C) but not stations only (1.3 °C). NOAA's snow is missing there in the coldest winter, and the model lets warm mountain stations count too much. Details in `LOG.md`.
 - 225 stations were left out because their listed height is more than 100 m off the terrain.
 
 Rules are in `HARNESS.md`, changes in `LOG.md`, sources of the methods in `models.py` and `learn.py`. Round one (three regions, 2023) is in `results/round1` and commit `072daf7`.
