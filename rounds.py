@@ -18,6 +18,7 @@ from multiprocessing import get_context
 import numpy as np
 import pandas as pd
 import xarray as xr
+from sklearn.ensemble import ExtraTreesRegressor
 
 import daily
 import evaluate
@@ -39,6 +40,8 @@ VERSIONS = {
     "v4.8": dict(add=["fine", "cover", "land"]),
     "v4.9": dict(add=["fine", "cover", "rim"]),
     "v4.10": dict(add=["fine", "cover"], trees=dict(max_features=0.3), seeds=4),
+    "v4.11": dict(add=["fine", "cover", "rim"], usual=True),
+    "v4.12": dict(add=["fine", "cover", "rim"], volunteers=0.3),
 }
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
@@ -274,6 +277,23 @@ def rim():
     return pd.read_csv(out)
 
 
+def usual_gap(t, shape, gap, teach, ask):
+    """What the station field usually gets wrong at a place, by season, learned from the land alone. Every station counts once.
+
+    Teaching stations get the answer of the trees that did not see them.
+    """
+    i, season = teach[:, 0].astype(int), t.season[teach[:, 1].astype(int)]
+    mean = pd.Series(np.asarray(gap)).groupby([i, season]).mean().unstack()
+    mean = mean.apply(lambda row: row.fillna(row.mean()), axis=1)
+    forest = ExtraTreesRegressor(400, min_samples_leaf=3, max_features=0.3, bootstrap=True, oob_score=True, random_state=0)
+    forest.fit(shape.iloc[mean.index].astype("float32"), mean.values)
+    j = ask[:, 0].astype(int)
+    places = np.unique(j)
+    new = forest.predict(shape.iloc[places].astype("float32"))
+    return dict(teach=forest.oob_prediction_[mean.index.get_indexer(i), season],
+                ask=new[np.searchsorted(places, j), t.season[ask[:, 1].astype(int)]])
+
+
 def fit_trees(t, piece):
     """Trees that learn what the station field gets wrong."""
     _, run, version, k, what = piece
@@ -294,7 +314,15 @@ def fit_trees(t, piece):
             o = pd.Series(beside[key][:, -1], pd.MultiIndex.from_arrays(beside[key][:, :2].T)).reindex(pd.MultiIndex.from_arrays(a[:, :2].T)).values
             x[key]["range"] = np.abs(b[:, -1] - o)
     gap = got["valley"]["teach"][:, 2] - x["teach"].valley
-    add_ = np.mean([learn.trees(**v.get("trees", {}), random_state=n).fit(x["teach"][use], gap).predict(x["ask"][use]) for n in range(v.get("seeds", 1))], axis=0)
+    if v.get("usual"):
+        for key, u in usual_gap(t, shape, gap, got["valley"]["teach"], got["valley"]["ask"]).items():
+            x[key]["usual"] = u
+        use.append("usual")
+    weight = None
+    if "volunteers" in v:
+        i, d = got["valley"]["teach"][:, :2].astype(int).T
+        weight = np.where(t.volunteer[i, d], v["volunteers"], 1.0)
+    add_ = np.mean([learn.trees(**v.get("trees", {}), random_state=n).fit(x["teach"][use], gap, weight).predict(x["ask"][use]) for n in range(v.get("seeds", 1))], axis=0)
     a = got["valley"]["ask"]
     return dict(ask=np.c_[a[:, :2], x["ask"].plain, x["ask"].valley, x["ask"].valley + add_])
 
