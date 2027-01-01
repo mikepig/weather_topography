@@ -35,6 +35,8 @@ VERSIONS = {
     "v4.4": dict(add=["fine", "land"]),
     "v4.5": dict(add=["fine"], trees=dict(min_samples_leaf=2000)),
     "v4.6": dict(add=["fine"], trees=dict(min_samples_leaf=2000, max_features=0.3), seeds=4),
+    "v4.7": dict(add=["fine", "cover"]),
+    "v4.8": dict(add=["fine", "cover", "land"]),
 }
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
@@ -248,6 +250,11 @@ def fine_land():
     return pd.read_csv(ROUNDS / "fine_land.csv").drop(columns=["STATION", "tile_z"])
 
 
+def cover():
+    """Share of trees, buildings, water and so on around the station (land_cover.py)."""
+    return pd.read_csv(ROUNDS / "land_cover.csv").drop(columns="STATION")
+
+
 def fit_trees(t, piece):
     """Trees that learn what the station field gets wrong."""
     _, run, version, k, what = piece
@@ -255,7 +262,7 @@ def fit_trees(t, piece):
     add = v.get("add", [])
     got = {p: fields_of(run, kind_of(version, p), k, what, p) for p in daily.PLACES}
     beside = fields_of(run, kind_of(version, "valley"), k, other, "valley") if "range" in add else None
-    more = [dict(land=land, fine=fine_land)[k]() for k in add if k in ("land", "fine")]
+    more = [dict(land=land, fine=fine_land, cover=cover)[k]() for k in add if k != "range"]
     shape = pd.concat([t.sites[t.shape], *more], axis=1)
     use, x = [*hourly.columns(t), *(c for m in more for c in m), *(["range"] if "range" in add else [])], {}
     for key in ("teach", "ask"):
