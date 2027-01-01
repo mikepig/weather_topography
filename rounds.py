@@ -30,8 +30,7 @@ from terrain import Terrain
 VERSIONS = {
     "v4.0": dict(),  # the model of hourly.py on the corrected days
     "v4.1": dict(add=["range"]),
-    "v4.2": dict(add=["range"], field="slope"),
-    "v4.3": dict(add=["range", "land"], field="slope"),
+    "v4.2": dict(field="slope"),
 }
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
