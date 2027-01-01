@@ -30,6 +30,7 @@ def shape(z, m):
     """z: heights around the station, which is in the middle. m: size of a cell in metres."""
     n = len(z) // 2
     here = z[n, n]
+    assert z.min() > -100 and z.max() < 4500  # Death Valley and the highest peak of the West
     north, east = np.mgrid[n:-n - 1:-1, -n:n + 1] * m
     far = np.hypot(north, east)
     out = {}
@@ -62,6 +63,8 @@ if __name__ == "__main__":
         n = int(np.ceil(REACH / m))
         x0, y0, x1, y1 = (x - n) // 256, (y - n) // 256, (x + n) // 256, (y + n) // 256
         z = np.block([[tile(i, j) for i in range(x0, x1 + 1)] for j in range(y0, y1 + 1)])
+        if r.coast_km < 10:
+            z = np.maximum(z, 0)  # sea level, not the sea floor
         a, b = y - y0 * 256, x - x0 * 256
         return dict(STATION=r.STATION, tile_z=z[a, b]) | shape(z[a - n:a + n + 1, b - n:b + n + 1], m)
 
