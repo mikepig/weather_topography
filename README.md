@@ -57,7 +57,7 @@ Error (RMSE, °C) on every day of 2020, a year that was not used to build the mo
 
 ## Same day for every station (hourly data)
 
-Airports, snow stations and fire-weather stations report midnight to midnight. Volunteers (45% of the stations) read at 7 am, 5 pm and so on, so their low can belong to another night:
+Airports report midnight to midnight. Snow stations do too, but on Pacific time everywhere, so in the Mountain zone their day runs from 1 am to 1 am. For fire-weather stations midnight is likely but checked at 9 stations only. Most volunteers (42% of all stations) read at 7 am, 5 pm and so on, so their low can belong to another night:
 
 ![Reading hour](results/reading_hour.png)
 
@@ -72,7 +72,8 @@ Volunteer readings are now moved to the midnight day with hourly readings of nea
 
 ![Hourly scores](results/hourly_scores.png)
 
-- The gain is real but small: 0.04 °C for lows (95% interval 0.03 to 0.05), 0.02 °C for highs and the mean. It shows in every station network.
+- The gain is real but small: 0.04 °C for lows (95% interval 0.03 to 0.05), 0.02 °C for highs and the mean. It shows in every station network, but for highs at snow stations it is too small to be sure.
+- It helps single days only. The average error of each station did not improve (lows 1.36 before, 1.38 now).
 - These errors are lower than in the 2020 table mostly because volunteers with another day are no longer used as the truth.
 - Averaged to months there is no gain (0.96 °C, before 0.94).
 - Neighbours that share the midnight day differ by only 1.3 °C in the low (32 pairs). If one is a volunteer with another day, by 2.9 °C. So the lows still have room to improve.

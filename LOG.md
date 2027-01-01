@@ -172,3 +172,17 @@ Major and medium changes, newest at the bottom.
 - Lows in valleys are the largest error left (2.35 C in the lowest quarter of terrain, 1.79 C on tops). Hourly data could describe how fast each night cools: wind and clouds at airports.
 - Basin: measured snow at stations instead of NOAA's, and sharper settings inside closed basins.
 - Snow stations: the USDA says the thermometers used there since the 1990s have a bias from a wrong conversion formula, and is correcting old data step by step ([source](https://www.nrcs.usda.gov/resources/guides-and-instructions/air-temperature-bias-correction)). These stations are 40% of the truth in the hourly study. Not corrected here, worth checking first.
+
+## Independent check of the hourly findings (2027-01-01)
+A second agent got 17 claims without my reasoning, with the task to prove them wrong by its own calculation. Two claims were false on purpose, and it found both. I then measured its main objections again myself. The scores in the tables are all confirmed. Nothing in the model was changed.
+
+| Mistake | How it was found | What it affects | Fix | Check still to add |
+|---|---|---|---|---|
+| "Snow stations report midnight to midnight, local time." They use Pacific time everywhere: the day starts at the same UTC hour in both zones (363 of 408 Mountain stations, 159 of 174 Pacific ones) | Window measured per time zone | The day of Mountain-zone snow stations, in the model and in the truth, is 1 hour late | README corrected. The data is not corrected yet | Window per network and time zone |
+| "45% of the stations read at other hours." 45% is the whole volunteer network. 42% of the 2019 stations read at other hours | Counted again | Text only | README corrected | Counts come from code |
+| "Hidden stations cannot influence their own prediction." Not strictly true: station-years with shifted highs are left out before any station is hidden, by comparing with airports nearby | Hidden readings scrambled, code read | Probably tiny. It changes a few visible station-years | Noted here | Same test, from the raw readings on |
+| "Fire-weather stations report midnight to midnight." Only measured at 9 stations, but they are 38% of the truth | Claim compared with its evidence | About 1 in 20 of those that can be compared with neighbours fit another day better (agent's count) | README corrected | More hourly fire-weather data, or leave out the doubtful ones |
+
+- Also worth knowing: the gain of D is in single days. The average error of each station went from 1.357 to 1.379 C for lows. On 2022-2023, simply leaving volunteers out was nearly as good for lows (2.350 against 2.346 C).
+- For highs at snow stations the gain is 0.006 C, and its interval reaches zero.
+- Next round, before any new idea: correct the day of the snow stations and give the baseline a new version.
