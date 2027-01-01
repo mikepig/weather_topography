@@ -186,3 +186,30 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - Also worth knowing: the gain of D is in single days. The average error of each station went from 1.357 to 1.379 C for lows. On 2022-2023, simply leaving volunteers out was nearly as good for lows (2.350 against 2.346 C).
 - For highs at snow stations the gain is 0.006 C, and its interval reaches zero.
 - Next round, before any new idea: correct the day of the snow stations and give the baseline a new version.
+
+## Third study: corrected days, versions, and a recent test year (started 2027-01-01)
+
+### Window table (measured on 2022-2023, lows, per network and time zone)
+| Source | Value is | Window | Clock | Label means | How known |
+|---|---|---|---|---|---|
+| Airports | daily high, low | 00:00 to 24:00 | local standard time | same day | measured, 292 stations: best start is midnight, other day at 2% |
+| Snow stations | daily high, low | 00:00 to 24:00 | **Pacific** standard time everywhere | same day | measured, 681 stations. In the Mountain zone moved by one hour with the station's own hourly readings (highs change by 0.18 C, lows by 0.43) |
+| Fire weather | daily high, low | 00:00 to 24:00 | local standard time | same day | compared with hourly neighbours: 96 of 879 station-years clearly fit another day and are no longer used. A quarter have too few neighbours to tell |
+| Volunteers | daily high, low | ends at the reading hour | local time | day of reading | reading hour given by NOAA. Moved to midnight with hourly neighbours, never used as truth |
+| NARR grid | daily mean | 00 to 24 UTC | UTC | same day | documentation. Two UTC days are mixed 17 to 7. Checked against NOAA's monthly file |
+| NARR grid, high and low | eight 3-hourly values | 09 to 06 UTC | UTC | instant | documentation |
+
+- Snow-station thermometers: the USDA says readings of the old sensor are off by up to about 1.7 C (too warm near -10 C, too cold near 30 C). Tested on 73 pairs of a snow station and a fire-weather station nearby (under 20 km and 150 m of height). Highs follow 0.0 of that curve (-0.2 to 0.2), lows 0.4 to 0.6, pairs without a snow station 0.2. The same thermometer measures both, so the data do not show that these values still have the full error. **Not corrected.** The USDA's list of corrected stations could not be downloaded (403).
+
+### Baseline v4
+- Same 3,174 stations and 145 days of 2022-2023 as before. 401,426 readings, 242,311 of them with a midnight day. These are the truth.
+- All versions are trained and scored on exactly these rows.
+
+### Test plan (written before any score)
+- Measure: error of high and low together, at hidden stations with a midnight day. Blocks of 1/4 degree, 10 groups, learn one year and score the other. Always shown apart: lows in the lowest quarter of the terrain, and the Uinta Basin floor in winter.
+- v4.0 is the model of the hourly study, unchanged, on the corrected days. Every round changes one thing.
+- Keep a change if it gains at least 0.01 C and the 95% interval of the gain excludes zero. Otherwise keep the simpler version.
+- Stop when three rounds in a row, with different ideas, each gain less than 1%.
+- Then the final test, once: 2025, every day, for the best version, v4.0, stations only, and the NOAA grid. Also in remote places. Before it, the window and pair checks are repeated on 2025.
+- 2026 stays untouched, for a later test.
+- Expected: v4.0 about as good as before. Most still to gain in the lows of valleys.

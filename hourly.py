@@ -181,9 +181,16 @@ def day_sets(t, run):
 def field(t, piece):
     """Station field of one season: tuned on the teaching days, used on the days to score."""
     run, mode, size, k, what, place, season = piece
-    fold = evaluate.groups(t.sites, size)
-    use, points = fold != k, t.sites[daily.PLACES[place]].values
     teach, ask = (np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run))
+    return station_field(t, mode, size, k, what, t.sites[daily.PLACES[place]].values, teach, ask, daily.Field(), not run.startswith("dev"))
+
+
+def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True):
+    """Tune field f without the stations of group k, then predict that group on the days to score.
+
+    for_trees: also give what the field says at visible stations while they are hidden in turn, to teach the trees.
+    """
+    use = evaluate.groups(t.sites, size) != k
     rough = t.volunteer.any(axis=1).astype(float) if mode == "corrected_noise" else None
     part = lambda i: None if rough is None else rough[i]
     seen = lambda y: np.flatnonzero(use & np.isfinite(y))
@@ -191,12 +198,11 @@ def field(t, piece):
     o = np.stack([t.readings(mode, what, d, use) for d in teach])
     full = np.flatnonzero(use & np.isfinite(o).all(axis=0))
     pick = np.sort(np.random.default_rng(0).permutation(full)[:400])
-    f = daily.Field()
     theta = f.tune(points[pick], o[:, pick], part(pick)).theta
     cov, line = f.noisy_cov(theta, points, rough), f.line(points)
     out = dict(theta=theta)
 
-    if not run.startswith("dev"):  # what the field says where it has no station, to teach the trees
+    if for_trees:
         inner = np.full(len(use), -1)
         inner[use] = evaluate.groups(t.sites[use], size, k=5, seed=1)
         rows = []

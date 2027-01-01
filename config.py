@@ -24,3 +24,7 @@ DAILY_YEARS = (DAILY_TEST, *DAILY_DEV)
 HOURLY = DATA.parent / "hourly"
 HOURLY_TEST = 2019        # looked at once, at the end
 HOURLY_YEARS = (HOURLY_TEST, *DAILY_DEV)
+
+# Third study: corrected days for every network, model improved in versions
+ROUNDS = DATA.parent / "rounds"
+FINAL_TEST = 2025         # looked at once, at the end. 2026 stays untouched
