@@ -4,6 +4,8 @@ python recount.py error <final|remote> <model> <mean|high|low> [network letter]
 python recount.py gain <final|remote> <mean|high|low>      v4.0 minus the best version
 python recount.py within <model> <degrees>                 share of daily means that close, in percent
 python recount.py persistent <model> <high|low>            share of squared error that is the same every day, in percent
+python recount.py months <model>                            error of the daily mean averaged to station-months
+python recount.py bias <model> <high|low>                  average of predicted minus measured
 python recount.py count <stations|rows|days>
 python recount.py basin <model> <mean|high|low>            Vernal airport, December to February
 """
@@ -28,6 +30,12 @@ elif what == "within":
 elif what == "persistent":
     e = err(a[0], a[1])
     print(round(100 * float((e.groupby(p.site).transform("mean")**2).mean() / (e**2).mean()), 1))
+elif what == "months":
+    days = pd.DatetimeIndex(np.concatenate([np.load(f"data/rounds/table_{k}.npz")["days"] for k in ("dev", "final")]))
+    e = err(a[0], "mean").groupby([p.site, days.month.values[p.day]]).agg(["mean", "size"])
+    print(round(rms(e["mean"][e["size"] >= 20]), 3))
+elif what == "bias":
+    print(round(float(err(a[0], a[1]).mean()), 2))
 elif what == "count":
     print(dict(stations=p.site.nunique(), rows=len(p), days=p.day.nunique())[a[0]])
 elif what == "basin":

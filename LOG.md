@@ -194,7 +194,7 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 |---|---|---|---|---|---|
 | Airports | daily high, low | 00:00 to 24:00 | local standard time | same day | measured, 292 stations: best start is midnight, other day at 2% |
 | Snow stations | daily high, low | 00:00 to 24:00 | **Pacific** standard time everywhere | same day | measured, 681 stations. In the Mountain zone moved by one hour with the station's own hourly readings (highs change by 0.18 C, lows by 0.43) |
-| Fire weather | daily high, low | 00:00 to 24:00 | local standard time | same day | compared with hourly neighbours: 96 of 879 station-years clearly fit another day and are no longer used. A quarter have too few neighbours to tell |
+| Fire weather | daily high, low | 00:00 to 24:00 | local standard time | same day | compared with hourly neighbours: 96 of 879 station-years clearly fit another day and are no longer used. Another 452 station-years (a third) have too few neighbours to tell |
 | Volunteers | daily high, low | ends at the reading hour | local time | day of reading | reading hour given by NOAA. Moved to midnight with hourly neighbours, never used as truth |
 | NARR grid | daily mean | 00 to 24 UTC | UTC | same day | documentation. Two UTC days are mixed 17 to 7. Checked against NOAA's monthly file |
 | NARR grid, high and low | eight 3-hourly values | 09 to 06 UTC | UTC | instant | documentation |
@@ -241,3 +241,26 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - Other random groups, half of them: 860 hidden stations, learned on 2022, scored on 2023. v4.0 1.868 C, v4.9 1.783. Gain 0.085 C (95% interval 0.060 to 0.113), or 4.5%. On the split used for choosing it was 4.0%. So the gain is not luck from trying many versions.
 - Added `check_rounds.py`. All checks pass. After the correction 95% of the Mountain-zone snow stations fit midnight best.
 - **Frozen: v4.9.** Next: 2025, once.
+
+### Final test on 2025 (looked at once, nothing in the model changed afterwards)
+- 602,607 station-days, 363 days, 1,696 hidden stations with a midnight day. Learned on 2022-2023.
+
+| Model | Mean | High | Low | High and low together |
+|---|---|---|---|---|
+| NOAA grid, plain interpolation | 2.90 | 3.87 | 3.94 | 3.90 |
+| Stations only | 1.53 | 1.58 | 2.52 | 2.11 |
+| v4.0 | 1.36 | 1.54 | 2.11 | 1.85 |
+| **v4.9** | **1.31** | **1.52** | **2.01** | **1.78** |
+
+- v4.9 against v4.0: 0.064 C better (95% interval 0.047 to 0.083), or 3.5%. On 2022-2023 it was 4.0%.
+- Lows gain in every network (v4.0 to v4.9): volunteers 2.18 to 1.96, airports 2.06 to 1.93, fire weather 2.26 to 2.14, snow 1.98 to 1.93. Lows in the lowest quarter of the terrain: 2.33 to 2.20.
+- 89% of the daily means are within 2 C (NOAA grid 53%), 61% within 1 C (28%).
+- Averaged to station-months: 0.91 C (v4.0 0.96, NOAA grid 2.43).
+- The NOAA grid is on average 1.3 C too cold for highs and 1.9 C too warm for lows.
+- Remote places (1 degree blocks, every third day): v4.9 mean 1.41 C, high 1.68, low 2.08. v4.0 1.46, 1.70, 2.20. Stations only 1.66, 1.78, 2.69. Gain of v4.9 over v4.0 0.070 C (0.053 to 0.088).
+- 39% of the squared error of lows is still the same every day at the same station (v4.0 44%).
+- Uinta Basin floor in winter (one station, 88 days): mean 1.34 C, stations only 1.32, NOAA grid 2.27. So the model is no better than stations only there. Still open.
+
+| Date | Mistake | How it was found | What it affected | Fix | Check added |
+|---|---|---|---|---|---|
+| 2027-01-01 | "A quarter of the fire-weather stations have too few neighbours to test their day." It is a third | Counted again for the README | Text only | Corrected above | |

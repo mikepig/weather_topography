@@ -22,7 +22,20 @@ Rule: a change is kept if it gains at least 0.01 °C and the 95% interval of the
 | v4.1 | v4.0 | Daily range as an input | 1.912 | 1.604 | 2.177 | 2.426 | 0.003 (0.001 to 0.006) | rejected, too small |
 | v4.0 | v3.1 | The same model on the corrected days | 1.915 | 1.605 | 2.182 | 2.429 | | start of this baseline |
 
+### Final test on 2025 (one time)
+
+| Version | Mean | High | Low | Together | Gain (95% interval) |
+|---|---|---|---|---|---|
+| **v4.9** | **1.31** | **1.52** | **2.01** | **1.78** | 0.064 (0.047 to 0.083) |
+| v4.0 | 1.36 | 1.54 | 2.11 | 1.85 | |
+| Stations only | 1.53 | 1.58 | 2.52 | 2.11 | |
+| NOAA grid | 2.90 | 3.87 | 3.94 | 3.90 | |
+
 ## Earlier baselines
 
-| Version | Date | What it is | Baseline | Error | Code |
+| Version | Date | What it is | Tested on | Error | Code |
 |---|---|---|---|---|---|
+| v3.1 | 2026-12-31 | Daily model, volunteers moved to the midnight day and with their own noise | 2019, every second day, 1,779 stations with a midnight day | mean 1.36, high 1.57, low 2.11 | `hourly.py`, commit `f63d38a` |
+| v3.0 | 2026-12-31 | The monthly idea day by day, station field with and without the valley measure | 2020, 3,061 stations, all readings as reported | mean 1.59, high 1.83, low 2.45 | `daily.py`, commit `b6b0e59` |
+| v2.0 | 2026-12-30 | Station field and trees for monthly means | 2021, 3,120 stations | 1.03 | `learn.py` and `evaluate.py`, commit `184b555` |
+| v1.0 | 2026-12-29 | Best formula from the literature: height correction from NOAA's own levels, no stations | 2023 in Utah, Arizona and California, then 2021 in the whole West | 1.85 (2021) | `models.py`, commit `072daf7` |

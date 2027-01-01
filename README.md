@@ -1,142 +1,207 @@
 # weather_topography
 
-Can local topography turn coarse NOAA weather data (32 km) into useful 1-mile data?
-An experiment with monthly and daily temperature over the western US.
+**Daily temperature for areas of 1 to 2 miles in the western US, from NOAA's coarse weather grid, weather stations and the shape of the land.**
 
-**Short answer:** topography alone helps a little. Topography plus nearby stations works well, by month and by day.
+NOAA's NARR weather grid has one value per 32 km. In the mountains that hides almost everything: a summit, a slope and a cold valley can share one grid cell. This project asks how much of the local temperature can be recovered from topography, and tests every answer on real stations that the model has never seen.
 
-## Monthly result
+![Maps of the western US and the Uinta Basin](results/daily_maps.png)
 
-Error (RMSE, °C) at 3,120 real stations that were hidden from the models, in 2021, a year that was not used to build them:
+*Two days of 2020: the strongest cold pool in the Uinta Basin, and the hottest day of the West. These maps were made with an earlier version (v3.0).*
 
-| Method | Error |
-|---|---|
-| NOAA grid, plain interpolation | 2.41 |
-| Best topography formula (round one) | 1.85 |
-| REDCAPP, a published method for cold valleys | 1.75 |
-| Stations only, no NOAA data | 1.19 |
-| New model without NOAA data | 1.07 |
-| **New model (blend)** | **1.03** |
+## Main result
 
-![Maps](results/maps_west.png)
-
-![Scores](results/scores_west.png)
-
-![Valleys and months](results/valleys_and_months.png)
-
-- 71% of predictions are within 1 °C. Round one's best reached 41%.
-- Deep winter valleys, the weak spot of round one, drop to 1.2 °C (NOAA grid 3.8, round one 2.1).
-- Against PRISM, over 1.29 million 1-mile cells: NOAA grid 2.08 °C, round one 2.01, new model 1.01.
-- Most of the gain comes from stations and terrain. The NOAA data adds 0.04 °C near stations and 0.07 °C in remote places.
-- Neighbouring stations (under 3 km apart, similar height) already differ by about 0.6 °C, so a map cannot do much better. Part of that comes from volunteers who read at other hours (see below).
-
-## Daily result
-
-Error (RMSE, °C) on every day of 2020, a year that was not used to build the model, at 3,061 hidden stations (about 1 million station-days):
+Error at stations that were hidden from the model, in 2025, a year it was not built on (RMSE in °C, lower is better):
 
 | Method | Daily mean | High | Low |
 |---|---|---|---|
-| NOAA grid, plain interpolation | 3.02 | | |
-| Best topography formula (round one) | 2.59 | | |
-| Stations only, no NOAA data | 1.76 | 1.86 | 2.85 |
-| New model without NOAA data | 1.62 | 1.86 | 2.50 |
-| **New model** | **1.59** | **1.83** | **2.45** |
+| NOAA grid, plain interpolation | 2.90 | 3.87 | 3.94 |
+| Stations only | 1.53 | 1.58 | 2.52 |
+| **This model (v4.9)** | **1.31** | **1.52** | **2.01** |
 
-![Daily scores](results/daily_scores.png)
+![Final test on 2025](results/final_scores.png)
 
-![Daily error by month and the Uinta Basin](results/daily_basin.png)
+**How to read this.** An error of 2 °C means that an estimate is typically about 2 °C away from the thermometer. "Stations only" spreads nearby readings by distance and height, without NOAA data or machine learning.
 
-![Daily maps](results/daily_maps.png)
+- Topography on its own helps a little. Topography **together with nearby stations** works well.
+- 89% of the daily means are within 2 °C of the thermometer, 61% within 1 °C. For the NOAA grid it is 53% and 28%.
+- In remote places, about 35 km from the nearest visible station, the error of the daily mean is 1.41 °C.
+- Averaged over a month, the error is 0.91 °C.
+- The NOAA grid is on average 1.3 °C too cold for daily highs and 1.9 °C too warm for daily lows.
 
-- 83% of daily means are within 2 °C (NOAA grid 51%), 54% within 1 °C (27%).
-- Two stations less than 3 km apart differ by about 1.55 °C on a typical day. Part of that is a different day, see the next section.
-- Averaged to months, the error is 1.04 °C. The monthly model had 1.03 °C in 2021.
-- In remote places (nearest station about 35 km away) the error is 1.68 °C.
-- NOAA's daily grid has no highs and lows, only the mean. Its fields improve the new model by just 0.03 °C.
-- Daily maps against PRISM on two days: 2.13 and 1.57 °C (NOAA grid 2.98 and 2.95). PRISM's day ends at 5 am, so its lows can belong to another night.
+## Approach
 
-## Same day for every station (hourly data)
-
-Airports report midnight to midnight. Snow stations do too, but on Pacific time everywhere, so in the Mountain zone their day runs from 1 am to 1 am. For fire-weather stations midnight is likely but checked at 9 stations only. Most volunteers (42% of all stations) read at 7 am, 5 pm and so on, so their low can belong to another night:
-
-![Reading hour](results/reading_hour.png)
-
-Volunteer readings are now moved to the midnight day with hourly readings of nearby stations, and count a little less. Error (RMSE, °C) in 2019, another unused year, at 1,779 hidden stations that report the midnight day:
-
-| Method | Daily mean | High | Low |
-|---|---|---|---|
-| NOAA grid, plain interpolation | 2.84 | 3.71 | 3.90 |
-| Stations only, same day | 1.52 | 1.60 | 2.50 |
-| Daily model as before | 1.38 | 1.59 | 2.15 |
-| **Daily model, same day** | **1.36** | **1.57** | **2.11** |
-
-![Hourly scores](results/hourly_scores.png)
-
-- The gain is real but small: 0.04 °C for lows (95% interval 0.03 to 0.05), 0.02 °C for highs and the mean. It shows in every station network, but for highs at snow stations it is too small to be sure.
-- It helps single days only. The average error of each station did not improve (lows 1.36 before, 1.38 now).
-- These errors are lower than in the 2020 table mostly because volunteers with another day are no longer used as the truth.
-- Averaged to months there is no gain (0.96 °C, before 0.94).
-- Neighbours that share the midnight day differ by only 1.3 °C in the low (32 pairs). If one is a volunteer with another day, by 2.9 °C. So the lows still have room to improve.
-- It does not solve the Uinta Basin (below).
-
-## How the new model works
-
-1. **Station field:** spreads nearby station readings to places at a similar height and in a similar spot (valley, slope or summit).
-2. **Trees:** learn what step 1 gets wrong, from the shape of the land and NOAA snow, wind, sunlight and temperature layers.
-
-The daily model does this for the high and the low of each day. Its trees see the station field with and without the valley measure. The daily mean is the average of the two.
-
-`hourly.py` is the same daily model with one step before it: every station gets the midnight day.
-
-## Run
-
+```mermaid
+flowchart LR
+    A[Weather stations] --> D[1. Same day<br/>for every station]
+    D --> E[2. Station field<br/>spreads the readings]
+    E --> F[3. Trees<br/>correct what it gets wrong]
+    B[NOAA grid, 32 km] --> F
+    C[Terrain and<br/>land cover] --> E
+    C --> F
+    F --> G[Daily high and low<br/>at any place]
 ```
-pip install -r requirements.txt
-python download.py        # keeps about 270 MB
-python check.py
-python evaluate.py test   # about 20 minutes, or dev for 2022-2023
-python maps.py            # the slowest step, about 1 hour
-python figures.py
 
-# daily, after download.py
-python daily_download.py  # about 330 MB. NOAA is slow: 40 minutes or more
-python daily.py table
+1. **Same day for every station.** Many volunteers read their thermometer at 7 am or 5 pm, so their "day" is not the calendar day. Every reading is moved to midnight-to-midnight with the help of hourly stations nearby.
+2. **Station field.** Each day, the readings are spread over the map. A station counts more if it is close, at a similar height, and in a similar spot (valley, slope or summit). The method is [kriging](https://en.wikipedia.org/wiki/Kriging).
+3. **Trees.** Boosted decision trees learn what step 2 usually gets wrong. Their inputs are:
+   - the shape of the land, from 150 m to 60 km around the place
+   - what covers the ground: trees, buildings, water and so on
+   - how enclosed the place is, because cold air collects where it cannot drain
+   - NOAA's temperature at several heights, snow, wind, sunlight and humidity on that day
+
+The daily high and the daily low are modelled apart. The daily mean is the average of the two.
+
+## Model versions
+
+| Version | Predicts | What was new | Tested on | Error of the mean | Code |
+|---|---|---|---|---|---|
+| v1.0 | months | Published topography formulas, no stations | 2023, three regions | 1.85 (2021, whole West) | `models.py` |
+| v2.0 | months | Station field and trees | 2021 | 1.03 | `learn.py`, `evaluate.py` |
+| v3.0 | days | The same idea, day by day | 2020 | 1.59 | `daily.py` |
+| v3.1 | days | Volunteers moved to the midnight day | 2019 | 1.36 | `hourly.py` |
+| v4.0 | days | Snow and fire-weather stations checked and corrected too | 2025 | 1.36 | `rounds.py` |
+| **v4.9** | days | 30 m terrain, land cover, how enclosed a place is | 2025 | **1.31** | `rounds.py` |
+
+The errors of v3.0, v3.1 and v4 should not be compared directly: the years differ, and from v3.1 on only stations with a true midnight day are used as the truth. All 13 versions of v4, kept or rejected, are in [VERSIONS.md](VERSIONS.md):
+
+![Every version tried](results/rounds_versions.png)
+
+*The axis is zoomed in. The three changes that were kept lower the error by 4%.*
+
+## History
+
+| Round | Question | Answer |
+|---|---|---|
+| 1. Formulas | Can known topography formulas sharpen the NOAA grid? | A little: 17% less error in Utah, 25% in Arizona, 46% in California. They fail in cold winter valleys. |
+| 2. Stations | What if nearby stations are used as well? | Error falls from 1.85 to 1.03 °C for monthly means. Most of the gain is from stations and terrain, 0.04 °C from NOAA data. |
+| 3. Days | Does it work for single days? | Yes: 1.59 °C against 3.02 for the NOAA grid. Lows are harder than highs. |
+| 4. Same day | Do stations disagree because their days differ? | Partly. The gain for the model is small (0.04 °C for lows), but the scores became fairer. |
+| 5. Place | What is left, and does it hold in a recent year? | 43% of the squared error of lows was the same every day at the same station. Describing the land around it better is what helped. It holds in 2025. |
+
+## Setup
+
+Python 3.10 or later, about 4 GB of memory and 4 GB of disk.
+
+```bash
+git clone https://github.com/mikepig/weather_topography.git
+cd weather_topography
+pip install -r requirements.txt
+```
+
+## Usage
+
+The data are not in the repository. The scripts download them. NOAA's server is slow, so the downloads take a few hours in total.
+
+**1. Monthly model** (v1 and v2)
+
+```bash
+python download.py          # about 270 MB is kept
+python check.py
+python evaluate.py test     # scores 2021, about 20 minutes
+python maps.py              # maps, about 1 hour
+python figures.py
+```
+
+**2. Daily model** (v3.0), after step 1
+
+```bash
+python daily_download.py    # about 330 MB
+python daily.py table       # line everything up by station and day
 python check_daily.py
-python daily.py dev       # 2022-2023, about 30 minutes
-python daily.py test      # 2020, about 75 minutes. Needs 4 GB of memory
+python daily.py test        # scores 2020, about 75 minutes
 python daily_maps.py
 python daily_figures.py
+```
 
-# same day for every station, after the daily model
-python hourly_download.py    # about 180 MB, 40 minutes
+**3. Same day for every station** (v3.1), after step 2
+
+```bash
+python hourly_download.py   # 2019 and 2025, and hourly readings: about 330 MB
 python hourly.py table
 python check_hourly.py
-python hourly.py work dev    # 2022-2023, about 10 minutes
-python hourly.py score dev
-python hourly.py work test   # 2019, about 50 minutes. The same again for remote
+python hourly.py work test  # 2019, about 50 minutes. The same again with "remote"
 python hourly.py score test
-python hourly.py details test
 python hourly_figures.py
+```
+
+**4. Best model** (v4), after step 3
+
+```bash
+python fine_land.py               # 30 m terrain around each station, 2 minutes
+python land_cover.py              # land cover around each station, 3 minutes
+python rounds.py table dev        # 2022-2023
+python rounds.py table final      # 2025
+python check_rounds.py final
+python rounds.py work final v4.9  # about 1 hour. Start it again if it was stopped, it goes on
+python rounds.py work final v4.0
+python rounds.py score final v4.0 v4.9
+python rounds_figures.py
 ```
 
 ## Data
 
-- Coarse: [NOAA NARR](https://psl.noaa.gov/data/gridded/data.narr.html), 32 km
-- Terrain: NOAA ETOPO 2022, 450 m
-- Stations: NOAA Global Summary of the Month, and GHCN-Daily for the daily model
-- Hourly: NOAA GHCNh (airports) and [USDA NRCS](https://www.nrcs.usda.gov/wps/portal/wcc/home/) (snow stations)
-- Fine reference: [PRISM](https://prism.oregonstate.edu), 800 m
+| Source | Used for | Detail |
+|---|---|---|
+| [NOAA NARR](https://psl.noaa.gov/data/gridded/data.narr.html) | the coarse grid | 32 km, daily and 3-hourly |
+| [NOAA GHCN-Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) | daily highs and lows | 3,174 stations: volunteers, airports, snow stations, fire-weather stations |
+| NOAA Global Summary of the Month | monthly means | round 1 and 2 |
+| NOAA GHCNh and [USDA NRCS](https://www.nrcs.usda.gov/wps/portal/wcc/home/) | hourly readings | about 300 airports and 690 snow stations |
+| NOAA ETOPO 2022 | terrain | 450 m |
+| [Terrain tiles](https://registry.opendata.aws/terrain-tiles/) | terrain close to a station | about 30 m |
+| [ESA WorldCover 2021](https://esa-worldcover.org) | land cover | 10 m |
+| [PRISM](https://prism.oregonstate.edu) | comparison of maps only | 800 m |
 
-## Keep in mind
+Every source covers the same midnight-to-midnight day, in local standard time. How that was measured is in the window table in [LOG.md](LOG.md).
 
-- One variable (temperature) and three years each: 2021-2023 monthly, 2020, 2022 and 2023 daily, plus every second day of 2019.
-- Daily highs from stations read in the morning are moved to the day before. Station-years that still do not line up (5%) are left out.
-- Lows are harder than highs, also when every station has the same day.
-- The daily maps still use the daily model without the midnight step.
-- Reruns on the same machine give the same test scores. On another machine, single predictions can move by about 0.1 °C and the scores by a few thousandths.
-- The new model needs station readings for the month being mapped.
-- PRISM uses the same stations, so the hidden-station test is the fair one. The PRISM maps are only for comparison.
-- Open problem: the Uinta Basin floor in winter. The new model (1.7 °C over three winters) beats the NOAA grid (5.1 °C) but not stations only (1.3 °C). NOAA's snow is missing there in the coldest winter, and the model lets warm mountain stations count too much. The same holds by day: 2.1 °C against 1.9 °C for stations only and 3.6 °C for the NOAA grid. With the same day for every station it stays open: only one station on the floor reports that day, and there the daily mean did not change (1.6 °C). Details in `LOG.md`.
-- 225 stations were left out because their listed height is more than 100 m off the terrain.
+## How it is tested
 
-Changes are in `LOG.md`, sources of the methods in `models.py` and `learn.py`. Round one (three regions, 2023) is in `results/round1` and commit `072daf7`.
+- **Hidden stations.** Stations are hidden in blocks of a quarter degree, one tenth at a time. The model never sees the station it is scored on, nor its close neighbours.
+- **Hidden years.** Versions are chosen on 2022 and 2023. Each test year (2019, 2020, 2021, 2025) was scored once, after the model was fixed and written down.
+- **Remote places.** The same test with blocks of one degree, where the nearest visible station is about 35 km away.
+- **Same rows for all.** Every version is scored on exactly the same stations and days.
+- **Checks.** `check.py`, `check_daily.py`, `check_hourly.py` and `check_rounds.py` test the code on real data, for example that changing a hidden station does not change its prediction. `verify.py` computes the numbers of this page again from the data (`claims.csv`). The findings are also checked by a second AI agent that tries to prove them wrong.
+
+## Limits
+
+- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27.
+- **Daily lows are the hard part.** 39% of their squared error is the same every day at the same station, so it comes from the place, not the weather. More stations would help, more days would not.
+- **A station is a point.** The test asks for the temperature at one thermometer, not the average of a square mile.
+- **Needs stations.** The model needs readings of the day it maps. It is not a forecast.
+- **Snow-station thermometers.** The USDA reports a [known bias](https://www.nrcs.usda.gov/resources/guides-and-instructions/air-temperature-bias-correction) in older sensors and is replacing them. Our data do not show the full error, so nothing was corrected.
+- **Fire-weather stations.** No hourly data of our own. Of those that can be compared with neighbours, 1 in 10 clearly fits another day and is not used as truth. A third could not be tested.
+- **No new maps yet.** The maps are from v2.0 and v3.0. Mapping v4.9 needs the 30 m terrain and land cover for the whole West.
+
+## Repository
+
+| File | What it does |
+|---|---|
+| `config.py` | years, area and folders |
+| `download.py`, `daily_download.py`, `hourly_download.py`, `fine_land.py`, `land_cover.py` | get the data |
+| `terrain.py` | shape of the land |
+| `models.py` | topography formulas from the literature |
+| `learn.py` | station field and trees |
+| `evaluate.py`, `daily.py`, `hourly.py`, `rounds.py` | the four studies: build, test, score |
+| `maps.py`, `daily_maps.py` | maps |
+| `check*.py` | checks of data and code |
+| `verify.py`, `claims.csv`, `recount.py` | compute the numbers of this page again |
+| `*figures.py` | figures |
+| `results/` | scores and figures |
+| [LOG.md](LOG.md) | every change, test plan, result and mistake, in order |
+| [VERSIONS.md](VERSIONS.md) | every model version with its scores |
+
+## References
+
+Methods
+- Liston and Elder (2006), MicroMet, [doi:10.1175/JHM486.1](https://doi.org/10.1175/JHM486.1): fixed temperature change with height, by month
+- Gao et al. (2012), [doi:10.5194/hess-16-4661-2012](https://doi.org/10.5194/hess-16-4661-2012): height correction from the weather model's own levels
+- Fiddes and Gruber (2014), TopoSCALE, [doi:10.5194/gmd-7-387-2014](https://doi.org/10.5194/gmd-7-387-2014)
+- Wang et al. (2016), ClimateNA, [doi:10.1371/journal.pone.0156720](https://doi.org/10.1371/journal.pone.0156720)
+- Cao et al. (2017), REDCAPP, [doi:10.5194/gmd-10-2905-2017](https://doi.org/10.5194/gmd-10-2905-2017): cold valleys
+- Dubrule (1983), [doi:10.1007/BF01033232](https://doi.org/10.1007/BF01033232): fast leave-out test for kriging
+
+Data
+- Mesinger et al. (2006), NARR, [doi:10.1175/BAMS-87-3-343](https://doi.org/10.1175/BAMS-87-3-343)
+- Menne et al. (2012), GHCN-Daily, [doi:10.1175/JTECH-D-11-00103.1](https://doi.org/10.1175/JTECH-D-11-00103.1)
+- NOAA (2022), ETOPO 2022, [doi:10.25921/fd45-gt74](https://doi.org/10.25921/fd45-gt74)
+- Zanaga et al. (2022), ESA WorldCover 2021, [doi:10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221)
+- Daly et al. (2008), PRISM, [doi:10.1002/joc.1688](https://doi.org/10.1002/joc.1688)
