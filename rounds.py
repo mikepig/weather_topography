@@ -192,6 +192,11 @@ def runs(run):
     return ("dev22", "dev23") if run == "dev" else (run,)
 
 
+def groups(run):
+    """Groups of stations to hide, one after the other. The check uses half of them, to save time."""
+    return range(5 if run == "check" else 10)
+
+
 def needs_2025(run):
     return run in ("final", "remote")
 
@@ -200,13 +205,15 @@ def day_sets(t, run):
     """Days to learn from and days to score."""
     y = t.days.year.values
     first, second = (y == k for k in DAILY_DEV)
-    return {"dev22": (first, second), "dev23": (second, first), "check": (first, second)}.get(run, (first | second, y == FINAL_TEST))
+    last = y == FINAL_TEST
+    return {"dev22": (first, second), "dev23": (second, first), "check": (first, second),
+            "final": (first | second, last), "remote": (first | second, last & (t.days.dayofyear.values % 3 == 0))}[run]
 
 
 def plan(run, version):
     """Pieces: ('field', run, kind of field, group, high or low, place, season) and ('trees', run, version, group, high or low)."""
-    return ([("field", r, kind_of(version, p), k, w, p, s) for r, k, w, p, s in itertools.product(runs(run), range(10), ("high", "low"), daily.PLACES, range(4))]
-            + [("trees", r, version, k, w) for r, k, w in itertools.product(runs(run), range(10), ("high", "low"))])
+    return ([("field", r, kind_of(version, p), k, w, p, s) for r, k, w, p, s in itertools.product(runs(run), groups(run), ("high", "low"), daily.PLACES, range(4))]
+            + [("trees", r, version, k, w) for r, k, w in itertools.product(runs(run), groups(run), ("high", "low"))])
 
 
 def path(piece):
@@ -383,7 +390,7 @@ def collect(t, run, versions):
     for version in versions:
         both = []
         for what in ("high", "low"):
-            a = np.concatenate([np.load(path(("trees", r, version, k, what)))["ask"] for r in runs(run) for k in range(10)])
+            a = np.concatenate([np.load(path(("trees", r, version, k, what)))["ask"] for r in runs(run) for k in groups(run)])
             keep = {f"{n}_{what}": a[:, 2 + j] for j, n in enumerate(("plain", "valley", version)) if n == version or version == versions[0]}
             both.append(pd.DataFrame(keep, index=pd.MultiIndex.from_arrays([a[:, 0].astype(int), a[:, 1].astype(int)], names=["site", "day"])))
         one = both[0].join(both[1], validate="1:1")
@@ -418,6 +425,8 @@ def score(run, versions):
         q = place.assign(obs=0.0, m=both(e), b=both(first))
         r |= dict(both=rms(q.m)) | {w: rms(v) for w, v in e.items()} | dict(bias=e["mean"].mean(), within_2=(np.abs(e["mean"]) <= 2).mean(),
                                                                           valley_low=rms(e["low"][valley]), basin_mean=rms(e["mean"][basin]), basin_n=int(basin.sum()))
+        for w in e:  # 95% intervals
+            r[w + "_from"], r[w + "_to"] = evaluate.bootstrap(place.assign(obs=0.0, m=e[w]), "m")
         low, high = evaluate.bootstrap(q, "m", "b")
         rows.append(r | dict(change=r["both"] - rms(q.b), change_low=low, change_high=high))
     out = pd.DataFrame(rows).round(4)

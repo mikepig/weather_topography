@@ -1,4 +1,4 @@
-"""Download hourly temperature, and the daily data of the new test year. Run daily_download.py first.
+"""Download hourly temperature, and the daily data of the later test years. Run daily_download.py first.
 
 Airports: NOAA GHCNh. Snow stations: USDA NRCS (AWDB).
 Writes data/hourly/hours_<year>.nc, readings_<year>.nc, narr_3hourly_<year>.nc and data/daily/narr_<year>.nc
@@ -16,7 +16,7 @@ import xarray as xr
 
 import daily_download
 import download
-from config import DAILY, HOURLY, HOURLY_TEST, HOURLY_YEARS
+from config import DAILY, FINAL_TEST, HOURLY, HOURLY_TEST, HOURLY_YEARS
 
 GHCNH = "https://www.ncei.noaa.gov/oa/global-historical-climatology-network/hourly/"
 USDA = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/"
@@ -121,15 +121,15 @@ if __name__ == "__main__":
     warnings.filterwarnings("ignore", message=".*multiple fill values.*")
     HOURLY.mkdir(parents=True, exist_ok=True)
     (DAILY / "parts").mkdir(exist_ok=True)
-    year = HOURLY_TEST
-    if not (HOURLY / f"readings_{year}.nc").exists():
-        daily_download.readings([year], HOURLY / f"readings_{year}.nc")
     where = None
-    for y in HOURLY_YEARS:
-        if not (HOURLY / f"hours_{y}.nc").exists():
+    for year in (HOURLY_TEST, FINAL_TEST):
+        if not (HOURLY / f"readings_{year}.nc").exists():
+            daily_download.readings([year], HOURLY / f"readings_{year}.nc")
+        if not (DAILY / f"narr_{year}.nc").exists():
+            daily_download.narr(year)
+        if not (HOURLY / f"narr_3hourly_{year}.nc").exists():
+            narr_3hourly(year)
+    for year in (*HOURLY_YEARS, FINAL_TEST):
+        if not (HOURLY / f"hours_{year}.nc").exists():
             where = places() if where is None else where
-            hours_of(y, where)
-    if not (DAILY / f"narr_{year}.nc").exists():
-        daily_download.narr(year)
-    if not (HOURLY / f"narr_3hourly_{year}.nc").exists():
-        narr_3hourly(year)
+            hours_of(year, where)

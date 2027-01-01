@@ -236,3 +236,8 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - The USDA server refused a few requests for hourly readings (403). The downloader waited and went on. 4% of the days of the moved snow stations have no hourly readings and are left out.
 - The user's computer went offline during the check run. The rest runs on the cloud machine. Both machines gave the same numbers to 0.0004 C before.
 - The remote test uses every third day of 2025, to save time. Decided before any score.
+
+### The same comparison on another split of the stations (before the final test)
+- Other random groups, half of them: 860 hidden stations, learned on 2022, scored on 2023. v4.0 1.868 C, v4.9 1.783. Gain 0.085 C (95% interval 0.060 to 0.113), or 4.5%. On the split used for choosing it was 4.0%. So the gain is not luck from trying many versions.
+- Added `check_rounds.py`. All checks pass. After the correction 95% of the Mountain-zone snow stations fit midnight best.
+- **Frozen: v4.9.** Next: 2025, once.
