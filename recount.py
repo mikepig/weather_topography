@@ -1,0 +1,36 @@
+"""Compute one number of the README again from saved predictions and data, apart from the scoring code.
+
+python recount.py error <final|remote> <model> <mean|high|low> [network letter]
+python recount.py gain <final|remote> <mean|high|low>      v4.0 minus the best version
+python recount.py within <model> <degrees>                 share of daily means that close, in percent
+python recount.py persistent <model> <high|low>            share of squared error that is the same every day, in percent
+python recount.py count <stations|rows|days>
+python recount.py basin <model> <mean|high|low>            Vernal airport, December to February
+"""
+import sys
+
+import numpy as np
+import pandas as pd
+
+what, *a = sys.argv[1:]
+run = a[0] if a and a[0] in ("final", "remote") else "final"
+p = pd.read_parquet(f"data/rounds/predictions_{run}.parquet")
+s = pd.read_csv("data/daily/table_stations.csv")
+rms = lambda e: float(np.sqrt((e.astype(float)**2).mean()))
+err = lambda m, w: p[f"{m}_{w}"].astype(float) - p[f"obs_{w}"].astype(float)
+if what == "error":
+    e = err(a[1], a[2])
+    print(round(rms(e if len(a) < 4 else e[s.STATION.str[2].values[p.site] == a[3]]), 3))
+elif what == "gain":
+    print(round(rms(err("v4.0", a[1])) - rms(err("v4.9", a[1])), 3))
+elif what == "within":
+    print(round(100 * float((err(a[0], "mean").abs() <= float(a[1])).mean()), 1))
+elif what == "persistent":
+    e = err(a[0], a[1])
+    print(round(100 * float((e.groupby(p.site).transform("mean")**2).mean() / (e**2).mean()), 1))
+elif what == "count":
+    print(dict(stations=p.site.nunique(), rows=len(p), days=p.day.nunique())[a[0]])
+elif what == "basin":
+    days = pd.DatetimeIndex(np.concatenate([np.load(f"data/rounds/table_{k}.npz")["days"] for k in ("dev", "final")]))
+    k = (s.NAME.values[p.site] == "VERNAL MUNI AP") & np.isin(days.month.values[p.day], (12, 1, 2))
+    print(int(k.sum()), "days", round(rms(err(a[0], a[1])[k]), 2))
