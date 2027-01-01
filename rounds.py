@@ -24,7 +24,7 @@ import evaluate
 import hourly
 import learn
 from config import DAILY, DAILY_DEV, FINAL_TEST, HOURLY, RESULTS, ROUNDS
-from terrain import Terrain
+from terrain import KM_PER_DEGREE, Terrain
 
 # What each version changes. field: kind of station field. add: extra tree inputs. trees: settings of the trees. seeds: trees to average.
 VERSIONS = {
@@ -37,6 +37,8 @@ VERSIONS = {
     "v4.6": dict(add=["fine"], trees=dict(min_samples_leaf=2000, max_features=0.3), seeds=4),
     "v4.7": dict(add=["fine", "cover"]),
     "v4.8": dict(add=["fine", "cover", "land"]),
+    "v4.9": dict(add=["fine", "cover", "rim"]),
+    "v4.10": dict(add=["fine", "cover"], trees=dict(max_features=0.3), seeds=4),
 }
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
@@ -255,6 +257,23 @@ def cover():
     return pd.read_csv(ROUNDS / "land_cover.csv").drop(columns="STATION")
 
 
+def rim():
+    """How enclosed a place is: height of the land around it in 16 directions. Cold air drains out over the lowest rim. Made once."""
+    out = ROUNDS / "rim.csv"
+    if not out.exists():
+        s, t = pd.read_csv(DAILY / "table_stations.csv"), Terrain()
+        lon, lat, z = (s[k].values.astype(float) for k in ("LONGITUDE", "LATITUDE", "z"))
+        km, turn = np.arange(0.5, 60.1, 0.5), np.radians(np.arange(0, 360, 22.5))
+        up = np.stack([np.stack([t.pick(t.z, lon + d * np.sin(a) / (KM_PER_DEGREE * np.cos(np.radians(lat))), lat + d * np.cos(a) / KM_PER_DEGREE)
+                                 for d in km]) for a in turn]) - z  # directions x distances x stations
+        d = {}
+        for reach in (5, 15, 30, 60):
+            wall = up[:, km <= reach].max(axis=1)
+            d |= {f"lowest_rim_{reach}km": wall.min(axis=0), f"middle_rim_{reach}km": np.median(wall, axis=0)}
+        pd.DataFrame(d).round(1).to_csv(out, index=False)
+    return pd.read_csv(out)
+
+
 def fit_trees(t, piece):
     """Trees that learn what the station field gets wrong."""
     _, run, version, k, what = piece
@@ -262,7 +281,7 @@ def fit_trees(t, piece):
     add = v.get("add", [])
     got = {p: fields_of(run, kind_of(version, p), k, what, p) for p in daily.PLACES}
     beside = fields_of(run, kind_of(version, "valley"), k, other, "valley") if "range" in add else None
-    more = [dict(land=land, fine=fine_land, cover=cover)[k]() for k in add if k != "range"]
+    more = [dict(land=land, fine=fine_land, cover=cover, rim=rim)[k]() for k in add if k != "range"]
     shape = pd.concat([t.sites[t.shape], *more], axis=1)
     use, x = [*hourly.columns(t), *(c for m in more for c in m), *(["range"] if "range" in add else [])], {}
     for key in ("teach", "ask"):
