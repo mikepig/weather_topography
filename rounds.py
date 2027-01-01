@@ -33,7 +33,8 @@ VERSIONS = {
     "v4.2": dict(field="slope"),
     "v4.3": dict(add=["fine"]),
     "v4.4": dict(add=["fine", "land"]),
-    "v4.5": dict(add=["fine"], field="slope"),
+    "v4.5": dict(add=["fine"], trees=dict(min_samples_leaf=2000)),
+    "v4.6": dict(add=["fine"], trees=dict(min_samples_leaf=2000, max_features=0.3), seeds=4),
 }
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
