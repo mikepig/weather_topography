@@ -342,7 +342,7 @@ def needs(piece):
     return [("field", run, kind_of(version, p), k, w, p, s) for w in whats for p in daily.PLACES for s in range(4)]
 
 
-def work(run, version, seconds, workers=4):
+def work(run, version, seconds, workers=min(4, os.cpu_count())):
     """Do pieces until the time is up."""
     begin, end = time.time(), time.time() + seconds
     (ROUNDS / "work").mkdir(exist_ok=True)

@@ -229,3 +229,10 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 | 2027-01-01 | The 30 m terrain counted the sea floor as land, up to 11 km deep at the coast | Largest values looked at before use | 68 coastal stations, no score | Sea level near the coast, as in the 450 m terrain | `fine_land.py` stops if a height is impossible |
 | 2027-01-01 | I first took these values for broken cells | The changed stations were all at the coast | Nothing | See above | |
 | 2027-01-01 | Four workers started four threads each, so runs took up to ten times longer and overran | Process list | Time only. Results are the same to the last digit | One thread per worker | |
+
+### Checks of the 2025 data (before any 2025 score)
+- Windows, measured the same way: airports midnight local time (146 and 147 stations), snow stations midnight Pacific time in both zones (431 of 467 in the Mountain zone). 46 of 438 fire-weather stations fit another day and are not used, by the same rule. 363 days, 963,667 readings, 602,607 with a midnight day.
+- Thermometers of snow stations: the share of the USDA curve in the lows is as before (0.55, before 0.38 and 0.61), in the highs still none. But their highs are now 1.27 C below nearby fire-weather stations, in 2022 and 2023 it was 0.79 and 0.96. New sensors are a likely cause, which is a guess. Not corrected. Snow stations are shown apart in the test.
+- The USDA server refused a few requests for hourly readings (403). The downloader waited and went on. 4% of the days of the moved snow stations have no hourly readings and are left out.
+- The user's computer went offline during the check run. The rest runs on the cloud machine. Both machines gave the same numbers to 0.0004 C before.
+- The remote test uses every third day of 2025, to save time. Decided before any score.
