@@ -25,10 +25,10 @@ def fit_redcapp(observed, *inputs):
     return least_squares(lambda p: redcapp(p, *inputs) - observed, (0.8, 400), bounds=((0, 1), (5, 1e4))).x
 
 
-def trees():
+def trees(**other):
     """Other settings were tried on the development years. None was clearly better."""
-    return HistGradientBoostingRegressor(learning_rate=0.05, max_iter=400, max_leaf_nodes=15,
-                                         min_samples_leaf=200, l2_regularization=10, random_state=0)
+    return HistGradientBoostingRegressor(**dict(learning_rate=0.05, max_iter=400, max_leaf_nodes=15,
+                                                min_samples_leaf=200, l2_regularization=10, random_state=0) | other)
 
 
 class StationField:

@@ -7,7 +7,8 @@ python rounds.py score <run> <version> ...  compare versions. The first one is t
 Versions are described in VERSIONS.md. Pieces of the work are kept in data/rounds/work.
 """
 import os
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # one thread per worker: results repeat exactly
+for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):  # one thread per worker: faster, and results repeat exactly
+    os.environ.setdefault(k, "1")
 
 import itertools
 import sys
@@ -23,9 +24,14 @@ import evaluate
 import hourly
 import learn
 from config import DAILY, DAILY_DEV, FINAL_TEST, HOURLY, RESULTS, ROUNDS
+from terrain import Terrain
 
+# What each version changes. field: kind of station field. add: extra tree inputs. trees: settings of the trees. seeds: trees to average.
 VERSIONS = {
     "v4.0": dict(),  # the model of hourly.py on the corrected days
+    "v4.1": dict(add=["range"]),
+    "v4.2": dict(add=["range"], field="slope"),
+    "v4.3": dict(add=["range", "land"], field="slope"),
 }
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
@@ -183,8 +189,7 @@ def day_sets(t, run):
 
 def plan(run, version):
     """Pieces: ('field', run, kind of field, group, high or low, place, season) and ('trees', run, version, group, high or low)."""
-    kind = VERSIONS[version].get("field", "base")
-    return ([("field", r, kind, k, w, p, s) for r, k, w, p, s in itertools.product(runs(run), range(10), ("high", "low"), daily.PLACES, range(4))]
+    return ([("field", r, kind_of(version, p), k, w, p, s) for r, k, w, p, s in itertools.product(runs(run), range(10), ("high", "low"), daily.PLACES, range(4))]
             + [("trees", r, version, k, w) for r, k, w in itertools.product(runs(run), range(10), ("high", "low"))])
 
 
@@ -196,10 +201,25 @@ def size_of(run):
     return SIZES["dev" if run.startswith("dev") else run]
 
 
+class ValleySlope(learn.StationField):
+    """Station field whose daily mean also changes from valley to summit, by an amount found anew each day."""
+
+    @staticmethod
+    def line(p):
+        z, share = (p[:, 2] - 1500) / 1000, p[:, 3] - 0.5
+        return np.column_stack([np.ones(len(p)), z, share, share * z])
+
+
 def field(t, piece):
     _, run, kind, k, what, place, season = piece
     teach, ask = (np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run))
-    return hourly.station_field(t, MODE, size_of(run), k, what, t.sites[daily.PLACES[place]].values, teach, ask, daily.Field())
+    f = ValleySlope(least_noise=daily.Field().least_noise) if (kind, place) == ("slope", "valley") else daily.Field()
+    return hourly.station_field(t, MODE, size_of(run), k, what, t.sites[daily.PLACES[place]].values, teach, ask, f)
+
+
+def kind_of(version, place):
+    """The plain field is the same for all kinds, so it is made only once."""
+    return VERSIONS[version].get("field", "base") if place == "valley" else "base"
 
 
 def fields_of(run, kind, k, what, place):
@@ -207,22 +227,43 @@ def fields_of(run, kind, k, what, place):
     return {key: np.concatenate([p[key] for p in parts]) for key in ("teach", "ask")}
 
 
+def land():
+    """More about the shape of the land, at smaller and larger distances. Made once."""
+    out = ROUNDS / "land.csv"
+    if not out.exists():
+        s, t = pd.read_csv(DAILY / "table_stations.csv"), Terrain()
+        lon, lat, z = (s[k].values.astype(float) for k in ("LONGITUDE", "LATITUDE", "z"))
+        d = {f"share_higher_{km}km": t.share_higher(lon, lat, z, km) for km in (5, 10, 60)}
+        for km in (5, 30, 60):
+            d[f"above_floor_{km}km"] = z - t.pick(t.window(t.z, km, "min"), lon, lat)
+        pd.DataFrame(d).round(3).to_csv(out, index=False)
+    return pd.read_csv(out)
+
+
 def fit_trees(t, piece):
     """Trees that learn what the station field gets wrong."""
     _, run, version, k, what = piece
-    kind = VERSIONS[version].get("field", "base")
-    got, x = {p: fields_of(run, kind, k, what, p) for p in daily.PLACES}, {}
+    v, other = VERSIONS[version], dict(high="low", low="high")[what]
+    add = v.get("add", [])
+    got = {p: fields_of(run, kind_of(version, p), k, what, p) for p in daily.PLACES}
+    beside = fields_of(run, kind_of(version, "valley"), k, other, "valley") if "range" in add else None
+    shape = t.sites[t.shape]
+    if "land" in add:
+        shape = pd.concat([shape, land()], axis=1)
+    use, x = [*hourly.columns(t), *(land().columns if "land" in add else []), *(["range"] if "range" in add else [])], {}
     for key in ("teach", "ask"):
         a, b = got["plain"][key], got["valley"][key]
         assert (a[:, :2] == b[:, :2]).all()
         i, d = a[:, 0].astype(int), a[:, 1].astype(int)
-        q = pd.concat([t.sites[t.shape].iloc[i].reset_index(drop=True).astype("float32"), pd.DataFrame(t.noaa[d, i], columns=t.names)], axis=1)
+        q = pd.concat([shape.iloc[i].reset_index(drop=True).astype("float32"), pd.DataFrame(t.noaa[d, i], columns=t.names)], axis=1)
         x[key] = daily.Recipe.finish(q, dict(plain=a[:, -1], valley=b[:, -1]))
-    use = hourly.columns(t)
+        if "range" in add:  # daily range of the station field: large on clear, calm days, when cold air collects in valleys
+            o = pd.Series(beside[key][:, -1], pd.MultiIndex.from_arrays(beside[key][:, :2].T)).reindex(pd.MultiIndex.from_arrays(a[:, :2].T)).values
+            x[key]["range"] = np.abs(b[:, -1] - o)
     gap = got["valley"]["teach"][:, 2] - x["teach"].valley
-    add = learn.trees().fit(x["teach"][use], gap).predict(x["ask"][use])
+    add_ = np.mean([learn.trees(**v.get("trees", {}), random_state=n).fit(x["teach"][use], gap).predict(x["ask"][use]) for n in range(v.get("seeds", 1))], axis=0)
     a = got["valley"]["ask"]
-    return dict(ask=np.c_[a[:, :2], x["ask"].plain, x["ask"].valley, x["ask"].valley + add])
+    return dict(ask=np.c_[a[:, :2], x["ask"].plain, x["ask"].valley, x["ask"].valley + add_])
 
 
 def needs(piece):
@@ -230,7 +271,8 @@ def needs(piece):
     if piece[0] == "field":
         return []
     _, run, version, k, what = piece
-    return [("field", run, VERSIONS[version].get("field", "base"), k, what, p, s) for p in daily.PLACES for s in range(4)]
+    whats = ("high", "low") if "range" in VERSIONS[version].get("add", []) else (what,)
+    return [("field", run, kind_of(version, p), k, w, p, s) for w in whats for p in daily.PLACES for s in range(4)]
 
 
 def work(run, version, seconds, workers=4):
