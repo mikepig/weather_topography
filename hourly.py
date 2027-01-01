@@ -185,12 +185,12 @@ def field(t, piece):
     return station_field(t, mode, size, k, what, t.sites[daily.PLACES[place]].values, teach, ask, daily.Field(), not run.startswith("dev"))
 
 
-def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True):
+def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True, seed=0):
     """Tune field f without the stations of group k, then predict that group on the days to score.
 
     for_trees: also give what the field says at visible stations while they are hidden in turn, to teach the trees.
     """
-    use = evaluate.groups(t.sites, size) != k
+    use = evaluate.groups(t.sites, size, seed=seed) != k
     rough = t.volunteer.any(axis=1).astype(float) if mode == "corrected_noise" else None
     part = lambda i: None if rough is None else rough[i]
     seen = lambda y: np.flatnonzero(use & np.isfinite(y))

@@ -213,3 +213,19 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - Then the final test, once: 2025, every day, for the best version, v4.0, stations only, and the NOAA grid. Also in remote places. Before it, the window and pair checks are repeated on 2025.
 - 2026 stays untouched, for a later test.
 - Expected: v4.0 about as good as before. Most still to gain in the lows of valleys.
+
+### Improvement rounds on 2022-2023
+- 13 versions, each with one change. All numbers are in `VERSIONS.md`. Best: **v4.9**. High and low together 1.915 to 1.840 C (4%), lows 2.18 to 2.06, highs 1.60 to 1.59.
+- **Where the error was:** 43% of the squared error of lows is the same every day at the same station (27% for highs). It is not weather but the place itself. So the useful ideas describe the place: 30 m terrain around it, what covers the ground, and how enclosed it is.
+- Ruled out without a run: learning from the errors of neighbours. These errors are not shared between stations (correlation 0.1 or less beyond 5 km). Day-to-day errors are not shared either.
+- Half of the teaching days give the same error (2.01 C), half of the stations a larger one (2.08 against 2.02). More stations would help, more days would not.
+- Land cover helps in every network (lows: volunteers 2.20 to 2.09, airports 2.10 to 2.00, fire weather 2.25 to 2.22, snow 2.05 to 2.03), so it does not just recognise snow stations.
+- Stopped by the rule: v4.10, v4.11 and v4.12 gain 0.3%, 0.0% and 0.4%.
+- The Uinta Basin floor in winter did not get better (35 days at one station: 2.6 C before and after). Still open.
+- New data: 30 m elevation tiles (public, as used before for station heights) and ESA WorldCover 2021 land cover (doi:10.5281/zenodo.7254221). Only numbers per station are kept.
+
+| Date | Mistake | How it was found | What it affected | Fix | Check added |
+|---|---|---|---|---|---|
+| 2027-01-01 | The 30 m terrain counted the sea floor as land, up to 11 km deep at the coast | Largest values looked at before use | 68 coastal stations, no score | Sea level near the coast, as in the 450 m terrain | `fine_land.py` stops if a height is impossible |
+| 2027-01-01 | I first took these values for broken cells | The changed stations were all at the coast | Nothing | See above | |
+| 2027-01-01 | Four workers started four threads each, so runs took up to ten times longer and overran | Process list | Time only. Results are the same to the last digit | One thread per worker | |

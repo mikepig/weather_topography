@@ -1,7 +1,8 @@
 """The daily model, improved version by version. Every station has the same day: midnight to midnight, local standard time.
 
 python rounds.py table dev|final            line everything up. dev: 2022-2023, final: 2025
-python rounds.py work <run> <version> [s]   run: dev, final or remote. Works s seconds, then stops. Start it again to go on
+python rounds.py work <run> <version> [s]   run: dev, check (another split of the stations), final or remote.
+                                            Works s seconds, then stops. Start it again to go on
 python rounds.py score <run> <version> ...  compare versions. The first one is the reference
 
 Versions are described in VERSIONS.md. Pieces of the work are kept in data/rounds/work.
@@ -43,6 +44,7 @@ VERSIONS = {
     "v4.11": dict(add=["fine", "cover", "rim"], usual=True),
     "v4.12": dict(add=["fine", "cover", "rim"], volunteers=0.3),
 }
+BEST = "v4.9"
 MODE = hourly.CHOICE
 CLEARLY = 0.05  # a fire-weather station is on another day if its lows then follow its neighbours better by this much
 
@@ -183,18 +185,22 @@ class Table(hourly.Table):
 
 # --- the work, in pieces ---------------------------------------------------------------
 
-SIZES = {"dev": .25, "final": .25, "remote": 1.0}
+SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0}
 
 
 def runs(run):
     return ("dev22", "dev23") if run == "dev" else (run,)
 
 
+def needs_2025(run):
+    return run in ("final", "remote")
+
+
 def day_sets(t, run):
     """Days to learn from and days to score."""
     y = t.days.year.values
-    return {"dev22": (y == DAILY_DEV[0], y == DAILY_DEV[1]), "dev23": (y == DAILY_DEV[1], y == DAILY_DEV[0])}.get(
-        run, (np.isin(y, DAILY_DEV), y == FINAL_TEST))
+    first, second = (y == k for k in DAILY_DEV)
+    return {"dev22": (first, second), "dev23": (second, first), "check": (first, second)}.get(run, (first | second, y == FINAL_TEST))
 
 
 def plan(run, version):
@@ -224,7 +230,7 @@ def field(t, piece):
     _, run, kind, k, what, place, season = piece
     teach, ask = (np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run))
     f = ValleySlope(least_noise=daily.Field().least_noise) if (kind, place) == ("slope", "valley") else daily.Field()
-    return hourly.station_field(t, MODE, size_of(run), k, what, t.sites[daily.PLACES[place]].values, teach, ask, f)
+    return hourly.station_field(t, MODE, size_of(run), k, what, t.sites[daily.PLACES[place]].values, teach, ask, f, seed=int(run == "check"))
 
 
 def kind_of(version, place):
@@ -341,7 +347,7 @@ def work(run, version, seconds, workers=4):
     begin, end = time.time(), time.time() + seconds
     (ROUNDS / "work").mkdir(exist_ok=True)
     global T
-    T = Table(final=run != "dev")
+    T = Table(final=needs_2025(run))
     for kind in ("field", "trees"):
         todo = [p for p in plan(run, version) if p[0] == kind and not path(p).exists() and all(path(q).exists() for q in needs(p))]
         if todo and time.time() < end:
@@ -386,7 +392,7 @@ def collect(t, run, versions):
     s, d = p.site.values, p.day.values
     for what in ("high", "low"):
         p["obs_" + what] = t.obs[what][s, d]
-        if run != "dev":
+        if needs_2025(run):
             p["noaa_" + what] = t.noaa_own[what][d, s]
     for m in {c.rsplit("_", 1)[0] for c in p if c.endswith("_high")}:
         p[m + "_mean"] = (p[m + "_high"] + p[m + "_low"]) / 2
@@ -395,15 +401,15 @@ def collect(t, run, versions):
 
 def score(run, versions):
     """Error of each version at hidden stations with a midnight day, and its change against the first version."""
-    t = Table(final=run != "dev")
+    t = Table(final=needs_2025(run))
     p = collect(t, run, versions)
-    if run != "dev":
+    if needs_2025(run):
         p.astype({k: "float32" for k in p if p[k].dtype == float}).to_parquet(ROUNDS / f"predictions_{run}.parquet", index=False)
     place = t.sites[["LATITUDE", "LONGITUDE"]].iloc[p.site].reset_index(drop=True)
     valley = t.sites.share_higher_30km.values[p.site]
     valley, basin = valley >= np.quantile(valley, .75), daily.basin_winter(t, p)
     rows = []
-    for m in [*(["noaa"] if run != "dev" else []), "plain", "valley", *versions]:
+    for m in [*(["noaa"] if needs_2025(run) else []), "plain", "valley", *versions]:
         r = dict(run=run, model=m, stations=p.site.nunique(), n=len(p))
         e = {w: (p[f"{m}_{w}"] - p["obs_" + w]).values.astype(float) for w in ("mean", "high", "low")}
         first = {w: (p[f"{versions[0]}_{w}"] - p["obs_" + w]).values.astype(float) for w in e}
@@ -415,7 +421,7 @@ def score(run, versions):
         low, high = evaluate.bootstrap(q, "m", "b")
         rows.append(r | dict(change=r["both"] - rms(q.b), change_low=low, change_high=high))
     out = pd.DataFrame(rows).round(4)
-    out.to_csv(RESULTS / f"rounds_{run}_{versions[-1]}.csv", index=False)
+    out.to_csv(RESULTS / f"rounds_{run}.csv", index=False)
     return out
 
 
