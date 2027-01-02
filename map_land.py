@@ -15,6 +15,7 @@ import numpy as np
 import rasterio
 import requests
 from rasterio.windows import Window
+from scipy import ndimage
 
 import fine_land
 import land_cover
@@ -59,7 +60,10 @@ def shape(z, row, col, m, clamp, out):
                 w = reach(radii[k], i * m[p], m[p])
                 for j in range(done + 1, w + 1):
                     for side in (j, -j):
-                        h = max(z[r0 + i, c0 + side], sea) - here
+                        h = z[r0 + i, c0 + side]
+                        if np.isnan(h):  # hole in the terrain tiles
+                            continue
+                        h = max(h, sea) - here
                         count[k] += 1
                         total[k] += h
                         higher[k] += h > 1
@@ -116,7 +120,7 @@ def terrain_at(lon, lat, coast_km):
     x0, x1, y0, y1 = (x.min() - n) // 256, (x.max() + n) // 256, (y.min() - n) // 256, (y.max() + n) // 256
     session = requests.Session()
     session.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))
-    z = np.full(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), np.nan, "float32")
+    z = np.full(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), np.inf, "float32")  # a tile that was not read would stop the run
     need = {t for dx in (-n, 0, n) for dy in (-n, 0, n) for t in zip(((x + dx) // 256).tolist(), ((y + dy) // 256).tolist())}
 
     def put(t):
@@ -124,8 +128,16 @@ def terrain_at(lon, lat, coast_km):
         z[i * 256:(i + 1) * 256, j * 256:(j + 1) * 256] = fine_land.heights(session, *t)
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(put, need))
+    row, col = y - y0 * 256, x - x0 * 256
+    hole = np.isfinite(z) & ((z < -12000) | (z > 5000))  # no such height on Earth's sea floor, or in the West
+    if hole.any():
+        z[ndimage.binary_dilation(hole, iterations=3)] = np.nan  # the pixels beside a hole are wrong too
+        near = ndimage.distance_transform_edt(np.isnan(z), return_distances=False, return_indices=True)
+        inside = np.isnan(z[row, col]).sum()
+        row, col = near[:, row, col]  # a place in a hole moves to the closest pixel that has a height
+        print(f"hole in the terrain: {hole.sum()} pixels near {lat.mean():.1f}, {lon.mean():.1f}, {inside} places moved", flush=True)
     out = np.empty((len(lon), len(SHAPE) + 1))
-    shape(z, y - y0 * 256, x - x0 * 256, m, coast_km < 10, out)
+    shape(z, row, col, m, coast_km < 10, out)
     assert (out[:, 18] - out[:, 12]).min() > -100 and (out[:, 18] + out[:, 13]).max() < 4500  # as in fine_land.py
     return out
 
@@ -191,7 +203,10 @@ def one(job):
         return
     i, j = points(LAND, rows, cols, LAT, LON)
     lon, lat = LAND.lon[j].ravel(), LAND.lat[i].ravel()
-    out = pack(terrain_at(lon, lat, LAND.coast_km[i, j].ravel()), cover_at(lon, lat))
+    try:
+        out = pack(terrain_at(lon, lat, LAND.coast_km[i, j].ravel()), cover_at(lon, lat))
+    except AssertionError:  # the other squares go on. This one is missing at the end, which stops round_maps.py
+        return print(f"IMPOSSIBLE VALUES in square {a}_{b}", flush=True)
     keep = OUT / f"land_{a}_{b}.tmp.npz"
     np.savez_compressed(keep, rows=rows.astype("int16"), cols=cols.astype("int16"), **out)
     keep.rename(OUT / f"land_{a}_{b}.npz")
