@@ -6,7 +6,7 @@ NOAA's NARR weather grid has one value per 32 km. In the mountains that hides al
 
 ![Maps of the western US and the Uinta Basin](results/daily_maps.png)
 
-*Two days of 2020: the strongest cold pool in the Uinta Basin, and the hottest day of the West. These maps were made with an earlier version (v3.0).*
+*Two days of 2020. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin. "New model" is an earlier version here (v3.0).*
 
 ## Main result
 
@@ -33,13 +33,14 @@ Error at stations that were hidden from the model, in 2025, a year it was not bu
 
 ```mermaid
 flowchart LR
-    A[Weather stations] --> D[1. Same day<br/>for every station]
-    D --> E[2. Station field<br/>spreads the readings]
-    E --> F[3. Trees<br/>correct what it gets wrong]
-    B[NOAA grid, 32 km] --> F
-    C[Terrain and<br/>land cover] --> E
+    A["Weather stations"] --> D["Step 1: same day<br/>for every station"]
+    D --> E["Step 2: station field<br/>spreads the readings"]
+    E --> F["Step 3: trees<br/>correct what it gets wrong"]
+    B["NOAA grid, 32 km"] --> F
+    C["Terrain"] --> E
     C --> F
-    F --> G[Daily high and low<br/>at the place]
+    H["Land cover"] --> F
+    F --> G["Daily high and low<br/>at the place"]
 ```
 
 1. **Same day for every station.** Many volunteers read their thermometer at 7 am or 5 pm, so their "day" is not the calendar day. Their readings are moved to midnight-to-midnight with the help of hourly stations nearby. Snow stations use Pacific time everywhere, so those in the Mountain zone are moved by one hour. Airports already report the right day.
@@ -134,10 +135,12 @@ python land_cover.py              # land cover around each station, 3 minutes
 python rounds.py table dev        # 2022-2023
 python rounds.py table final      # 2025
 python check_rounds.py final
-python rounds.py work final v4.9  # about 1 hour. Start it again if it was stopped, it goes on
+python rounds.py work final v4.9  # about 1 hour, can be stopped and started again
 python rounds.py work final v4.0
 python rounds.py score final v4.0 v4.9
-python rounds.py work remote v4.9 # the same again for v4.0, then: python rounds.py score remote v4.0 v4.9
+python rounds.py work remote v4.9 # remote places, about 45 minutes
+python rounds.py work remote v4.0
+python rounds.py score remote v4.0 v4.9
 python rounds_figures.py
 python verify.py                  # the numbers of this page, computed again
 ```

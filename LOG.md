@@ -274,6 +274,7 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 | 2027-01-01 | "Every source covers the same midnight day" and "every reading is moved". NARR uses UTC days, PRISM ends at 12 UTC, and airports are not moved | Second agent | README text | README corrected | |
 | 2027-01-01 | NOAA was compared only without a height correction (2.90 C). With the formula of v1.0 it has 2.33 | Second agent | The comparison looked better than it is | Row added | `verify.py` N34 |
 | 2027-01-01 | "Hidden stations cannot influence their prediction" holds for the model, not for the filter of fire-weather days, which runs before stations are hidden. Without hidden stations in the filter the error of one group changes from 2.0461 to 2.0452 | Second agent, by rerunning | Negligible | README says so | |
+| 2027-01-01 | The chart of versions showed a false extra point, read from the new 2025 table. The caption of the maps named the two days in the wrong order, and the flowchart sent land cover to the wrong step | Looking at the rendered page | README only | Corrected | The figure stops if its versions are not those in `rounds.py` |
 | 2027-01-01 | README did not say that the remote test uses every third day, or that 77% of the test comes from snow and fire-weather stations | Second agent | README text | Added | `verify.py` N35 |
 
 - Also from the agent: with the 46 excluded fire-weather stations put back, v4.9 has 1.325, 1.535 and 2.024 C. The worst 10% of stations make 31% of the squared error of lows. The intervals resample places, not years.

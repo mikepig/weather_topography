@@ -40,8 +40,10 @@ def final_scores():
 
 def versions():
     """Every version tried on 2022-2023, kept or not."""
+    tried = open("VERSIONS.md", encoding="utf-8").read().split("## Baseline v4")[1].split("### Final test")[0]
     row = re.compile(r"^\| \**(v4\.\d+)\** \| (\S+) \| (.+?) \| \**([\d.]+)\** \|.*\| ([^|]+) \|$")
-    v = [m.groups() for m in map(row.match, open("VERSIONS.md", encoding="utf-8")) if m][::-1]
+    v = [m.groups() for m in map(row.match, tried.splitlines()) if m][::-1]
+    assert [k[0] for k in v] == list(rounds.VERSIONS)
     fig, ax = plt.subplots(figsize=(9.6, 4.1), layout="constrained")
     best = None
     for n, (name, _, change, error, decision) in enumerate(v):
