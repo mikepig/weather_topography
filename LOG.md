@@ -238,7 +238,7 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - The remote test uses every third day of 2025, to save time. Decided before any score.
 
 ### The same comparison on another split of the stations (before the final test)
-- Other random groups, half of them: 860 hidden stations, learned on 2022, scored on 2023. v4.0 1.868 C, v4.9 1.783. Gain 0.085 C (95% interval 0.060 to 0.113), or 4.5%. On the split used for choosing it was 4.0%. So the gain is not luck from trying many versions.
+- Other random groups, half of them: 860 hidden stations, learned on 2022, scored on 2023. v4.0 1.868 C, v4.9 1.783. Gain 0.085 C (95% interval 0.060 to 0.113), or 4.5%. On the split used for choosing it was 4.0%. This supports the gain, but the same years were used to choose the version. Only 2025 is an independent proof.
 - Added `check_rounds.py`. All checks pass. After the correction 95% of the Mountain-zone snow stations fit midnight best.
 - **Frozen: v4.9.** Next: 2025, once.
 
@@ -264,3 +264,18 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 | Date | Mistake | How it was found | What it affected | Fix | Check added |
 |---|---|---|---|---|---|
 | 2027-01-01 | "A quarter of the fire-weather stations have too few neighbours to test their day." It is a third | Counted again for the README | Text only | Corrected above | |
+
+## Self-check of the 2025 findings and the README (2027-01-01)
+`verify.py`: all numbers pass. A second agent got 15 claims without my reasoning, two of them false on purpose. It found both. Of the 13 real ones: 9 confirmed, 1 wrong, 2 overstated, 1 it could not check (the references, checked against Crossref and DataCite instead). I measured its objections again, they hold. No score changes.
+
+| Date | Mistake | How it was found | What it affected | Fix | Check added |
+|---|---|---|---|---|---|
+| 2027-01-01 | "An error of 2 C means about 2 C away." RMSE counts large misses more. Half of the lows are within 1.15 C, half of the daily means within 0.78 | Second agent | README, and what I told the user | README explains it with the median | `verify.py` N32, N33 |
+| 2027-01-01 | "Every source covers the same midnight day" and "every reading is moved". NARR uses UTC days, PRISM ends at 12 UTC, and airports are not moved | Second agent | README text | README corrected | |
+| 2027-01-01 | NOAA was compared only without a height correction (2.90 C). With the formula of v1.0 it has 2.33 | Second agent | The comparison looked better than it is | Row added | `verify.py` N34 |
+| 2027-01-01 | "Hidden stations cannot influence their prediction" holds for the model, not for the filter of fire-weather days, which runs before stations are hidden. Without hidden stations in the filter the error of one group changes from 2.0461 to 2.0452 | Second agent, by rerunning | Negligible | README says so | |
+| 2027-01-01 | README did not say that the remote test uses every third day, or that 77% of the test comes from snow and fire-weather stations | Second agent | README text | Added | `verify.py` N35 |
+
+- Also from the agent: with the 46 excluded fire-weather stations put back, v4.9 has 1.325, 1.535 and 2.024 C. The worst 10% of stations make 31% of the squared error of lows. The intervals resample places, not years.
+- Not confirmed by a second check: the test with half of the stations or days, and the comparison with the USDA thermometer curve. Both were measured once.
+- Next ideas, not tested: more stations from other networks, maps with v4.9, filters that run without the hidden stations, and 2026 as the next untouched year.

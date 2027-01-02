@@ -30,14 +30,17 @@ N28,"Lows at volunteers v4.9",python recount.py error final v4.9 low C,1.96,0.00
 N29,"Lows at airports v4.9",python recount.py error final v4.9 low W,1.93,0.0051,,
 N30,"Lows at fire-weather stations v4.9",python recount.py error final v4.9 low R,2.14,0.0051,,
 N31,"Lows at snow stations v4.9",python recount.py error final v4.9 low S,1.93,0.0051,,
-W1,"Topography on its own helps a little; together with nearby stations it works well",,,,,
-W2,"2025 was scored once and was not used to choose the version",,,,,
-W3,"Every source covers the same midnight-to-midnight day in local standard time (except where the limits say otherwise)",,,,,
-W4,"The model never sees the station it is scored on",,,,,
-W5,"Land cover helps in every network",,,,,
-W6,"The gain of v4.9 over v4.0 also holds on another split of the stations",,,,,
-W7,"Half of the stations give a larger error and half of the days do not",,,,,
-W8,"Of the fire-weather stations that can be compared 1 in 10 fits another day and a third could not be tested",,,,,
-W9,"The data do not show the full USDA thermometer error",,,,,
-W10,"The references lead to the right papers",,,,,
-W11,"The three kept changes lower the error by 4% on 2022-2023",,,,,
+N32,"Half of the daily means are closer than",python recount.py median v4.9 mean,0.8,0.051,,
+N33,"Half of the lows are closer than",python recount.py median v4.9 low,1.2,0.051,,
+N34,"NOAA grid corrected for height daily mean",python recount.py height,2.33,0.0051,,
+N35,"Share of station-days from snow and fire-weather stations (%)",python recount.py network SR,77,0.51,,
+W1,"2025 was scored once and was not used to choose the version",,,,passed,second agent
+W2,"The station field and the trees cannot be influenced by a hidden station. The day filters can, a little",,,,passed,second agent
+W3,"Station readings are checked and moved to the local midnight day. NARR days are mixed from two UTC days",,,,passed,second agent
+W4,"The gain of v4.9 over v4.0 also holds on another split of the stations, in the same years",,,,passed,second agent
+W5,"Of the fire-weather stations that can be compared 1 in 10 fits another day. A third could not be tested",,,,passed,second agent
+W6,"The gain of v4.9 for lows is smallest at snow stations and largest at volunteers",,,,passed,second agent
+W7,"Scripts and arguments in the README exist",,,,passed,second agent
+W8,"The references lead to the right papers",,,,passed,Crossref and DataCite records
+W9,"In a small test more stations helped and more days did not",,,,not confirmed,measured once
+W10,"The data do not show the full USDA thermometer error",,,,not confirmed,measured once

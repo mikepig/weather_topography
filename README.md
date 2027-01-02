@@ -15,16 +15,17 @@ Error at stations that were hidden from the model, in 2025, a year it was not bu
 | Method | Daily mean | High | Low |
 |---|---|---|---|
 | NOAA grid, plain interpolation | 2.90 | 3.87 | 3.94 |
+| NOAA grid, corrected for height (v1.0) | 2.33 | | |
 | Stations only | 1.53 | 1.58 | 2.52 |
 | **This model (v4.9)** | **1.31** | **1.52** | **2.01** |
 
 ![Final test on 2025](results/final_scores.png)
 
-**How to read this.** An error of 2 °C means that an estimate is typically about 2 °C away from the thermometer. "Stations only" spreads nearby readings by distance and height, without NOAA data or machine learning.
+**How to read this.** RMSE is the usual score for such models. Large misses count extra, so it is higher than a typical miss: half of this model's daily means are within 0.8 °C of the thermometer, and half of its lows within 1.2 °C. "Stations only" spreads nearby readings by distance and height, without NOAA data or machine learning. The test uses 602,607 station-days at 1,696 stations. 77% of them come from snow and fire-weather stations, because most volunteers do not report a midnight day.
 
 - Topography on its own helps a little. Topography **together with nearby stations** works well.
 - 89% of the daily means are within 2 °C of the thermometer, 61% within 1 °C. For the NOAA grid it is 53% and 28%.
-- In remote places, about 35 km from the nearest visible station, the error of the daily mean is 1.41 °C.
+- In remote places, about 35 km from the nearest visible station, the error of the daily mean is 1.41 °C (every third day of 2025).
 - Averaged over a month, the error is 0.91 °C.
 - The NOAA grid is on average 1.3 °C too cold for daily highs and 1.9 °C too warm for daily lows.
 
@@ -38,16 +39,17 @@ flowchart LR
     B[NOAA grid, 32 km] --> F
     C[Terrain and<br/>land cover] --> E
     C --> F
-    F --> G[Daily high and low<br/>at any place]
+    F --> G[Daily high and low<br/>at the place]
 ```
 
-1. **Same day for every station.** Many volunteers read their thermometer at 7 am or 5 pm, so their "day" is not the calendar day. Every reading is moved to midnight-to-midnight with the help of hourly stations nearby.
+1. **Same day for every station.** Many volunteers read their thermometer at 7 am or 5 pm, so their "day" is not the calendar day. Their readings are moved to midnight-to-midnight with the help of hourly stations nearby. Snow stations use Pacific time everywhere, so those in the Mountain zone are moved by one hour. Airports already report the right day.
 2. **Station field.** Each day, the readings are spread over the map. A station counts more if it is close, at a similar height, and in a similar spot (valley, slope or summit). The method is [kriging](https://en.wikipedia.org/wiki/Kriging).
 3. **Trees.** Boosted decision trees learn what step 2 usually gets wrong. Their inputs are:
-   - the shape of the land, from 150 m to 60 km around the place
+   - what the station field says, with and without the valley measure
+   - the shape of the land, from 150 m to 60 km around the place, and the distance to the coast
    - what covers the ground: trees, buildings, water and so on
    - how enclosed the place is, because cold air collects where it cannot drain
-   - NOAA's temperature at several heights, snow, wind, sunlight and humidity on that day
+   - NOAA's temperature at several heights, snow, wind, sunlight, clouds, humidity and depth of the mixed air on that day, and the season
 
 The daily high and the daily low are modelled apart. The daily mean is the average of the two.
 
@@ -55,7 +57,7 @@ The daily high and the daily low are modelled apart. The daily mean is the avera
 
 | Version | Predicts | What was new | Tested on | Error of the mean | Code |
 |---|---|---|---|---|---|
-| v1.0 | months | Published topography formulas, no stations | 2023, three regions | 1.85 (2021, whole West) | `models.py` |
+| v1.0 | months | Published topography formulas, no stations | 2021 (built on 2023 in three regions) | 1.85 | `models.py` |
 | v2.0 | months | Station field and trees | 2021 | 1.03 | `learn.py`, `evaluate.py` |
 | v3.0 | days | The same idea, day by day | 2020 | 1.59 | `daily.py` |
 | v3.1 | days | Volunteers moved to the midnight day | 2019 | 1.36 | `hourly.py` |
@@ -135,7 +137,9 @@ python check_rounds.py final
 python rounds.py work final v4.9  # about 1 hour. Start it again if it was stopped, it goes on
 python rounds.py work final v4.0
 python rounds.py score final v4.0 v4.9
+python rounds.py work remote v4.9 # the same again for v4.0, then: python rounds.py score remote v4.0 v4.9
 python rounds_figures.py
+python verify.py                  # the numbers of this page, computed again
 ```
 
 ## Data
@@ -151,25 +155,26 @@ python rounds_figures.py
 | [ESA WorldCover 2021](https://esa-worldcover.org) | land cover | 10 m |
 | [PRISM](https://prism.oregonstate.edu) | comparison of maps only | 800 m |
 
-Every source covers the same midnight-to-midnight day, in local standard time. How that was measured is in the window table in [LOG.md](LOG.md).
+Time windows: the target is the day from midnight to midnight, local standard time. Station readings are checked and moved to it. NOAA's grid uses UTC days, so two of them are mixed to match. PRISM's day ends at 12 UTC, so it is only used to compare maps. How each window was measured is in the window table in [LOG.md](LOG.md).
 
 ## How it is tested
 
-- **Hidden stations.** Stations are hidden in blocks of a quarter degree, one tenth at a time. The model never sees the station it is scored on, nor its close neighbours.
+- **Hidden stations.** Stations are hidden in blocks of a quarter degree, one tenth at a time. The model never sees the station it is scored on, nor the others in its block. The nearest visible station is typically 20 km away. One small exception: the filters that remove stations with a doubtful day compare them with neighbours before any station is hidden. Leaving hidden stations out there changed the error of one tested group by 0.001 °C.
 - **Hidden years.** Versions are chosen on 2022 and 2023. Each test year (2019, 2020, 2021, 2025) was scored once, after the model was fixed and written down.
-- **Remote places.** The same test with blocks of one degree, where the nearest visible station is about 35 km away.
-- **Same rows for all.** Every version is scored on exactly the same stations and days.
+- **Remote places.** The same test with blocks of one degree, where the nearest visible station is typically 35 km away.
+- **Same rows for all.** All versions of v4 are scored on exactly the same stations and days.
 - **Checks.** `check.py`, `check_daily.py`, `check_hourly.py` and `check_rounds.py` test the code on real data, for example that changing a hidden station does not change its prediction. `verify.py` computes the numbers of this page again from the data (`claims.csv`). The findings are also checked by a second AI agent that tries to prove them wrong.
 
 ## Limits
 
 - **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27.
-- **Daily lows are the hard part.** 39% of their squared error is the same every day at the same station, so it comes from the place, not the weather. More stations would help, more days would not.
+- **Daily lows are the hard part.** 39% of their squared error is the same every day at the same station, so it comes from the place, not the weather. In a small test, more stations helped and more days did not.
+- **The last gains are uneven.** From v4.0 to v4.9, lows get better at 59% of the stations. The gain is largest at volunteers (0.22 °C, only 53 stations) and smallest at snow stations (0.05 °C).
 - **A station is a point.** The test asks for the temperature at one thermometer, not the average of a square mile.
 - **Needs stations.** The model needs readings of the day it maps. It is not a forecast.
 - **Snow-station thermometers.** The USDA reports a [known bias](https://www.nrcs.usda.gov/resources/guides-and-instructions/air-temperature-bias-correction) in older sensors and is replacing them. Our data do not show the full error, so nothing was corrected.
-- **Fire-weather stations.** No hourly data of our own. Of those that can be compared with neighbours, 1 in 10 clearly fits another day and is not used as truth. A third could not be tested.
-- **No new maps yet.** The maps are from v2.0 and v3.0. Mapping v4.9 needs the 30 m terrain and land cover for the whole West.
+- **Fire-weather stations.** No hourly data of our own. Of those that can be compared with neighbours, 1 in 10 clearly fits another day and is not used as truth. With those stations included, the errors are about 0.01 °C higher. A third could not be tested.
+- **No new maps yet.** v4.9 predicts at stations so far. The maps are from v3.0. Mapping v4.9 needs the 30 m terrain and land cover for the whole West.
 
 ## Repository
 
