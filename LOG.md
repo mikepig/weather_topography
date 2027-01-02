@@ -293,5 +293,17 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - **Test of the map itself:** read the map at hidden stations on every third day of 2025, and compare with the error at the exact place. Expected: a little worse, because a cell is an average and a thermometer is a point. Looked at once. Nothing is chosen with it.
 - **PRISM** is shown for comparison only. It is a model too, it has seen most of these stations, and its day ends at 12 UTC.
 
-### How others could repeat it
-- Measured first: 62,436 terrain tiles (about 7 GB) and 50 land-cover files (about 5 GB) are read. The results take about 0.5 GB.
+### Checks before the maps
+- `check_maps.py`: the new land code gives the station values again (30 m terrain within 0.0004, 450 m terrain within rounding). Land cover is the same at 68 of 91 stations. The other 23 stand exactly between two 10 m pixels, and the two codes take different ones.
+- With a group of stations hidden, the map code gives the predictions of the final test again, 3,002 of them, with a largest difference of 0.0000 C. Changing the hidden readings changes nothing.
+- **Four places per cell are not enough.** On 300 random cells they are 0.09 to 0.10 C off for highs, but 0.23 to 0.26 C for lows, compared with 16 places. One place alone would be 0.70 to 0.83 C off for lows. By the rule above, 16 places are used.
+- Days by the rule: cold pool on 30 January 2025 (3 stations on the slopes 5.3 C warmer than the one on the floor), hottest day 13 July 2025 (mean high 30.9 C).
+
+| Date | Mistake | How it was found | What it affected | Fix | Check added |
+|---|---|---|---|---|---|
+| 2027-01-02 | I expected four places per map cell to be enough | The check on 300 cells | No map. The land had to be collected again, about 15 minutes lost | 16 places | `round_maps.py spots` |
+| 2027-01-02 | The terrain tiles have small holes with impossible heights (such as 32,767 m), and wrong depths in the Salton Sea | The run stops at impossible heights | No station: those near the holes have the same values without them | Holes are skipped. A place inside one moves to the closest good pixel | `map_land.py` |
+
+### Size and time
+- Read: 62,436 terrain tiles (7.1 GB) and 53 land-cover files (3.9 GB). Kept: about 1.2 GB.
+- The sandbox on the user's computer may not open the terrain server, so the land is collected on the cloud machine. The model and the maps run on the user's computer.

@@ -4,10 +4,11 @@ import re
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 import rounds
-from config import FINAL_TEST, RESULTS
-from figures import BLUE, GREY, ORANGE, STYLE
+from config import AREA, FINAL_TEST, RESULTS, ROUNDS
+from figures import BLUE, GREY, ORANGE, STYLE, UINTA
 
 NAMES = {"noaa": "NOAA grid, plain interpolation", "plain": "Stations only", "v4.0": "Model v4.0", rounds.BEST: f"Model {rounds.BEST} (best)"}
 
@@ -63,9 +64,41 @@ def versions():
     return fig
 
 
+def round_maps():
+    """The hottest day of the West, and the strongest cold pool in the Uinta Basin with its stations."""
+    m, t = xr.open_dataset(ROUNDS / "maps.nc"), rounds.Table(final=True)
+    show = {"noaa": "NOAA grid, interpolated", "valley": "Stations only, valley-aware", rounds.BEST: f"This model ({rounds.BEST})", "prism": "PRISM (for comparison)"}
+    fig, axes = plt.subplots(2, 4, figsize=(9.6, 5.6), layout="constrained")
+    for row, k, (s, n, w, e), where in zip(axes, (1, 0), (AREA, UINTA), ("Western US", "Uinta Basin, Utah")):
+        part = m.isel(day=k).sel(lat=slice(s, n), lon=slice(w, e))
+        day = pd.Timestamp(part.day.values)
+        lo, hi = np.nanpercentile(np.stack([part[f"{q}_mean"].values for q in show]), [1, 99])
+        look = dict(vmin=lo, vmax=hi, cmap="viridis")
+        for ax, (q, title) in zip(row, show.items()):
+            im = ax.pcolormesh(part.lon, part.lat, part[f"{q}_mean"], rasterized=True, **look)
+            if where != "Western US":  # readings of stations with a midnight day
+                d = int(np.flatnonzero(t.days == day)[0])
+                read = (t.obs["high"][:, d] + t.obs["low"][:, d]) / 2
+                i = np.isfinite(read) & ~t.volunteer[:, d] & t.sites.LATITUDE.between(s, n).values & t.sites.LONGITUDE.between(w, e).values
+                ax.scatter(t.sites.LONGITUDE[i], t.sites.LATITUDE[i], c=read[i], s=26, ec="white", lw=1, **look)
+                ax.set_xlim(w, e)
+                ax.set_ylim(s, n)
+            ax.set_aspect(1 / np.cos(np.radians((s + n) / 2)))
+            ax.set_xticks([-120, -110] if where == "Western US" else [-111, -110])
+            ax.set_yticks([35, 40, 45] if where == "Western US" else [40, 41])
+            if ax is not row[0]:
+                ax.tick_params(labelleft=False)
+            if where == "Western US":
+                ax.set_title(title)
+        row[0].set_ylabel(f"{where}\nLatitude (°N)")
+        fig.colorbar(im, ax=row, label=f"{day:%-d %B %Y}, mean (°C)", extend="both", shrink=.9)
+    fig.supxlabel("Longitude (°E)", fontsize=10)
+    return fig
+
+
 if __name__ == "__main__":
     plt.rcParams.update(STYLE)
-    for name, draw in (("rounds_versions", versions), ("final_scores", final_scores)):
+    for name, draw in (("rounds_versions", versions), ("final_scores", final_scores), ("round_maps", round_maps)):
         try:
             draw().savefig(RESULTS / f"{name}.png")
         except FileNotFoundError as missing:

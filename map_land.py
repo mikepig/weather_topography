@@ -1,7 +1,7 @@
 """Shape of the land and land cover for the 1-mile map: the same numbers as fine_land.py and land_cover.py, at millions of points.
 
-A map cell (1 arc-minute, about 1 mile) holds 16 cells of the 450 m terrain. The model looks at some of them and takes the average.
-Terrain tiles and land cover are streamed, about 15 GB in all. Only the results are kept, in data/rounds/map, one file per degree.
+A map cell (1 arc-minute, about 1 mile) holds 16 cells of the 450 m terrain. The model looks at the centre of each and takes the average.
+Terrain tiles and land cover are streamed, about 11 GB. Only the results are kept, in data/rounds/map, one file per square degree.
 
 python map_land.py [seconds] [workers]   start it again to go on
 """
@@ -25,8 +25,7 @@ from download import RemoteFile
 from terrain import Terrain
 
 OUT = ROUNDS / "map"
-ALL = tuple((i, j) for i in range(maps.CELLS) for j in range(maps.CELLS))
-SPOTS = ((0, 1), (1, 3), (2, 0), (3, 2))  # row and column inside a map cell: every row and every column once
+SPOTS = tuple((i, j) for i in range(maps.CELLS) for j in range(maps.CELLS))  # row and column inside a map cell
 SIZE = 2**fine_land.ZOOM * 256            # pixels of the terrain tiles around the world
 PX, TOP, LEFT = 12000, 51, -126           # land cover: pixels per degree, and a corner north-west of the map
 SHAPE = ([f"{k}_{r}m" for r in (150, 300, 600, 1200, 2500) for k in ("above_mean", "share_higher")]
@@ -87,28 +86,31 @@ def shape(z, row, col, m, clamp, out):
 
 
 @numba.njit
-def cover(a, row, col, mx, my, code, near, out):
-    """As land_cover.one_tile: share of each kind within each distance. Pixels without data do not count."""
+def cover(a, row, col, mx, my, kind, near, out):
+    """As land_cover.one_tile: share of each kind within each distance. Pixels without data do not count.
+
+    kind: number of the kind for each map code, -1 for the others. Running totals along each row make it fast.
+    """
+    kinds = kind.max() + 1
+    sums = np.zeros((a.shape[0], a.shape[1] + 1, kinds + 1), np.uint16)  # the last one counts all pixels with data
+    for r in range(a.shape[0]):
+        for c in range(a.shape[1]):
+            for n in range(kinds + 1):
+                sums[r, c + 1, n] = sums[r, c, n]
+            if a[r, c]:
+                sums[r, c + 1, kinds] += 1
+                if kind[a[r, c]] >= 0:
+                    sums[r, c + 1, kind[a[r, c]]] += 1
     for p in range(len(row)):
-        seen = np.zeros((len(near), 256), np.int64)
-        h = int(near[-1] / my) + 1
-        for i in range(-h, h + 1):
-            done = -1
-            for k in range(len(near)):
-                if abs(i * my) > near[k]:
-                    continue
-                w = reach(near[k], i * my, mx[p])
-                for j in range(done + 1, w + 1):
-                    seen[k, a[row[p] + i, col[p] + j]] += 1
-                    if j:
-                        seen[k, a[row[p] + i, col[p] - j]] += 1
-                done = w
         for k in range(len(near)):
-            if k:
-                seen[k] += seen[k - 1]
-            total = seen[k, 1:].sum()
-            for c in range(len(code)):
-                out[p, k * len(code) + c] = seen[k, code[c]] / total if total else np.nan
+            count = np.zeros(kinds + 1)
+            h = int(near[k] / my)
+            for i in range(-h, h + 1):
+                w = reach(near[k], i * my, mx[p])
+                for n in range(kinds + 1):
+                    count[n] += sums[row[p] + i, col[p] + w + 1, n] - sums[row[p] + i, col[p] - w, n]
+            for n in range(kinds):
+                out[p, k * kinds + n] = count[n] / count[kinds] if count[kinds] else np.nan
 
 
 def terrain_at(lon, lat, coast_km):
@@ -129,7 +131,8 @@ def terrain_at(lon, lat, coast_km):
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(put, need))
     row, col = y - y0 * 256, x - x0 * 256
-    hole = np.isfinite(z) & ((z < -12000) | (z > 5000))  # no such height on Earth's sea floor, or in the West
+    lowest = -12000 if coast_km.min() < 20 else -90  # the sea floor, or Death Valley
+    hole = np.isfinite(z) & ((z < lowest) | (z > 5000))
     if hole.any():
         z[ndimage.binary_dilation(hole, iterations=3)] = np.nan  # the pixels beside a hole are wrong too
         near = ndimage.distance_transform_edt(np.isnan(z), return_distances=False, return_indices=True)
@@ -146,7 +149,7 @@ class LargeReads(RemoteFile):
     BLOCK = 2**22
 
 
-def cover_at(lon, lat):
+def cover_at(lon, lat, reader=LargeReads):
     """COVER at each point. The points must be close together."""
     my = 111200 / PX
     mx = my * np.cos(np.radians(lat))
@@ -160,10 +163,14 @@ def cover_at(lon, lat):
             if requests.head(url, timeout=60).status_code == 404:  # open sea
                 continue
             top, low, left, right = max(r0, i * side), min(r1, (i + 1) * side), max(c0, j * side), min(c1, (j + 1) * side)
-            with rasterio.open(url, opener=lambda u, mode="rb": land_cover.read_remote(u, mode, LargeReads)) as f:
+            with rasterio.open(url, opener=lambda u, mode="rb": land_cover.read_remote(u, mode, reader)) as f:
                 a[top - r0:low - r0, left - c0:right - c0] = f.read(1, window=Window(left - j * side, top - i * side, right - left, low - top))
-    out = np.empty((len(lon), len(COVER)))
-    cover(a, row - r0, col - c0, mx, my, np.array(list(land_cover.KINDS)), np.array(land_cover.NEAR, float), out)
+    out, kind = np.empty((len(lon), len(COVER))), np.full(256, -1)
+    kind[list(land_cover.KINDS)] = range(len(land_cover.KINDS))
+    for p in np.array_split(np.argsort(row), 1 + (r1 - r0) // 4000):  # in strips, to save memory
+        top, part = row[p].min() - h, np.empty((len(p), len(COVER)))
+        cover(a[top - r0:row[p].max() + h + 1 - r0], row[p] - top, col[p] - c0, mx[p], my, kind, np.array(land_cover.NEAR, float), part)
+        out[p] = part
     return out
 
 

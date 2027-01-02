@@ -1,15 +1,14 @@
 """1-mile maps of the western US with the best version of rounds.py, for two days of 2025, next to PRISM.
 
 The days follow a fixed rule: the strongest cold pool in the Uinta Basin (December to February), and the hottest day of the West.
-A map cell is the average of the model at four places in it. The land at these places comes from map_land.py.
+A map cell is the average of the model at 16 places in it. The land at these places comes from map_land.py.
 
 python round_maps.py days              pick the days and get PRISM for them
 python round_maps.py fit [seconds]     learn from all stations of 2022-2023. Start it again to go on
-python round_maps.py wide              shape of the land from the 450 m terrain, for all places
 python round_maps.py map [seconds]     the maps, in pieces. Start it again to go on
 python round_maps.py score             join the pieces and compare with PRISM
 python round_maps.py hidden            read the map at hidden stations, every third day of 2025
-python round_maps.py spots             are four places per map cell enough?
+python round_maps.py spots             would fewer places per map cell be enough?
 """
 import os
 for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):  # one thread per worker
@@ -28,6 +27,7 @@ from scipy.linalg import cho_factor, cho_solve
 import daily
 import evaluate
 import hourly
+import land_cover
 import learn
 import map_land
 import maps
@@ -108,23 +108,9 @@ def station_shape(t):
 
 # --- the land at the places of the map ----------------------------------------------------
 
-class Parallel(Terrain):
-    """Terrain that uses several workers for its slowest part."""
-
-    def share_higher(self, lon, lat, z, km=30):
-        global LAND
-        LAND = self
-        with get_context("fork").Pool(WORKERS) as pool:
-            return np.concatenate(pool.starmap(share_part, [(*a, km) for a in zip(*(np.array_split(v, max(1, len(z) // 20000)) for v in (lon, lat, z)))], chunksize=1))
-
-
-def share_part(*a):
-    return Terrain.share_higher(LAND, *a)
-
-
-def wide_shape(land, lon, lat, z):
+def wide_shape(land, lon, lat, z, grids=None):
     """Everything from the 450 m terrain, with the columns of station_shape: the shape of the land, and the rim."""
-    out = pd.DataFrame(dict(z=z.astype("float32")) | {k: v.astype("float32") for k, v in land.features(lon, lat, z).items()})
+    out = pd.DataFrame(dict(z=z.astype("float32")) | {k: v.astype("float32") for k, v in land.features(lon, lat, z, grids).items()})
     return out.assign(**{k: v.astype("float32") for k, v in rounds.rim_at(land, lon, lat, z).items()})
 
 
@@ -132,26 +118,10 @@ def land_files():
     return sorted((map_land.OUT).glob("land_*_*.npz"), key=lambda p: [int(k) for k in p.stem.split("_")[1:]])
 
 
-def places(land, lat, lon, rows, cols, spots=map_land.SPOTS):
+def places(land, lat, lon, rows, cols):
     """Longitude and latitude of the places in map cells: first all cells at the first spot, then at the second, and so on."""
-    i, j = map_land.points(land, rows, cols, lat, lon, spots)
+    i, j = map_land.points(land, rows, cols, lat, lon)
     return land.lon[j].ravel(), land.lat[i].ravel()
-
-
-def wide():
-    """One array for all land files, in their order."""
-    land = Parallel()
-    lat, lon, _ = maps.cells(land)
-    use, *_ = map_land.map_cells(land)
-    parts = [np.load(p) for p in land_files()]
-    assert sum(len(p["rows"]) for p in parts) == use.sum() and use[np.concatenate([p["rows"] for p in parts]), np.concatenate([p["cols"] for p in parts])].all()
-    x, y = (np.concatenate(v) for v in zip(*(places(land, lat, lon, p["rows"].astype(int), p["cols"].astype(int)) for p in parts)))
-    z = np.concatenate([map_land.unpack(p)["tile_z"] for p in parts])
-    out = wide_shape(land, x, y, z)
-    assert np.isfinite(out.values).all()
-    np.save(map_land.OUT / "wide.npy", out.values)
-    (map_land.OUT / "wide.txt").write_text("\n".join(out.columns))
-    print(out.shape, "places and columns", flush=True)
 
 
 def full_shape(t, wide_, fine):
@@ -203,14 +173,14 @@ def fit(seconds=1e9):
 
 def map_piece(job):
     """All days for the map cells of one land file."""
-    n, path, end = job
+    path, end = job
     out = map_land.OUT / path.name.replace("land", "map")
     if out.exists() or time.time() > end:
         return
     f = np.load(path)
-    rows, cols, first = f["rows"].astype(int), f["cols"].astype(int), START[n]
+    rows, cols, fine = f["rows"].astype(int), f["cols"].astype(int), map_land.unpack(f)
     lon, lat = places(LAND, LAT, LON, rows, cols)
-    shape = full_shape(T, pd.DataFrame(WIDE[first:first + len(lon)], columns=WIDE_NAMES), map_land.unpack(f))
+    shape = full_shape(T, wide_shape(LAND, lon, lat, fine["tile_z"], GRIDS), fine)
     x, y = (a / 1e3 for a in NARR.to_xy(lon, lat))
     got = np.empty((len(DAYS), len(NAMES), len(rows)), "float32")
     for a, d in enumerate(DAYS):
@@ -224,21 +194,19 @@ def map_piece(job):
 
 
 def make(seconds=1e9):
-    global T, LAND, LAT, LON, WIDE, WIDE_NAMES, START, NARR, MODELS, FIELDS, DAYS
+    global T, LAND, GRIDS, LAT, LON, NARR, MODELS, FIELDS, DAYS
     end, files = time.time() + seconds, land_files()
     T, LAND = rounds.Table(final=True), Terrain()
     LAT, LON, _ = maps.cells(LAND)
-    del LAND.z, LAND.ocean
-    WIDE, WIDE_NAMES = np.load(map_land.OUT / "wide.npy", mmap_mode="r"), (map_land.OUT / "wide.txt").read_text().split("\n")
-    START = np.cumsum([0, *(len(map_land.SPOTS) * len(np.load(p)["rows"]) for p in files)])
-    assert START[-1] == len(WIDE)
+    assert sum(len(np.load(p)["rows"]) for p in files) == map_land.map_cells(LAND)[0].sum()  # no square is missing
+    GRIDS = LAND.grids()
     DAYS = pick_days(T)
     NARR = daily.local_days(FINAL_TEST, T.days[np.sort(DAYS)])
     MODELS = {w: Model(T, w) for w in WHAT}
     FIELDS = {(w, d): MODELS[w].day(d) for w in WHAT for d in DAYS}
     print("model ready", flush=True)
     with get_context("fork").Pool(WORKERS) as pool:
-        for _ in pool.imap_unordered(map_piece, [(n, p, end) for n, p in enumerate(files)], chunksize=1):
+        for _ in pool.imap_unordered(map_piece, [(p, end) for p in files], chunksize=1):
             pass
     print(len(list(map_land.OUT.glob("map_*_*.npz"))) - len(list(map_land.OUT.glob("map_*.tmp.npz"))), "of", len(files), "pieces", flush=True)
 
@@ -287,7 +255,7 @@ def hidden_group(job):
 def hidden():
     """Read the map at hidden stations, on every third day of 2025, next to the prediction for the exact place."""
     global T, DAYS, STATIONS, XY, SHAPE, NOAA_AT, GROUP
-    T, land = rounds.Table(final=True), Parallel()
+    T, land = rounds.Table(final=True), Terrain()
     s, (lat, lon, z) = T.sites, maps.cells(land)
     GROUP = evaluate.groups(s, rounds.size_of("final"), seed=0)
     p = pd.read_parquet(ROUNDS / "predictions_final.parquet")
@@ -332,16 +300,17 @@ def hidden():
 
 
 def spots(cells=300):
-    """Compare the average of four places in a map cell, and of one, with the average of all 16."""
+    """Compare the average of four places in a map cell (every row and column once), and of one, with the average of all 16."""
     from concurrent.futures import ThreadPoolExecutor
-    t, land = rounds.Table(final=True), Parallel()
+    t, land = rounds.Table(final=True), Terrain()
     lat, lon, _ = maps.cells(land)
     rows, cols = np.nonzero(map_land.map_cells(land)[0])
-    pick, coast, count = np.random.default_rng(0).choice(len(rows), int(cells), replace=False), land.coast(), len(map_land.ALL)
-    x, y = (v.reshape(count, -1) for v in places(land, lat, lon, rows[pick], cols[pick], map_land.ALL))
+    pick, coast, count = np.random.default_rng(0).choice(len(rows), int(cells), replace=False), land.coast(), len(map_land.SPOTS)
+    x, y = (v.reshape(count, -1) for v in places(land, lat, lon, rows[pick], cols[pick]))
 
     def one(n):
-        return map_land.pack(map_land.terrain_at(x[:, n], y[:, n], land.pick(coast, x[:, n], y[:, n])), map_land.cover_at(x[:, n], y[:, n]))
+        return map_land.pack(map_land.terrain_at(x[:, n], y[:, n], land.pick(coast, x[:, n], y[:, n])), map_land.cover_at(x[:, n], y[:, n], land_cover.SmallReads))
+    one(0)  # compiles the loops before the threads start
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(one, range(len(pick))))
     fine = pd.DataFrame(map_land.unpack({k: np.concatenate([g[k] for g in got]) for k in got[0]}))
@@ -349,13 +318,13 @@ def spots(cells=300):
     shape = full_shape(t, wide_shape(land, x, y, fine.tile_z.values), fine)
     days, run = pick_days(t), ("maps", "all") if fields("low", "maps", "all")["valley", 3].exists() else ("final", 0)
     c = daily.local_days(FINAL_TEST, t.days[np.sort(days)])
-    four = [map_land.ALL.index(k) for k in map_land.SPOTS]
+    four = [map_land.SPOTS.index(k) for k in ((0, 1), (1, 3), (2, 0), (3, 2))]
     for w in WHAT:
         m = Model(t, w, *run)
         for d in days:
             f = daily.describe(c, t.days[d], x, y, shape.z.values.astype(float))
             v = m.predict(m.day(d), *(np.stack(c.to_xy(x, y)) / 1e3), shape, np.stack([f[k] for k in t.names], axis=1).astype("float32"))[1].reshape(-1, count)
-            e4, e1 = v[:, four].mean(axis=1) - v.mean(axis=1), v[:, map_land.ALL.index((1, 1))] - v.mean(axis=1)
+            e4, e1 = v[:, four].mean(axis=1) - v.mean(axis=1), v[:, map_land.SPOTS.index((1, 1))] - v.mean(axis=1)
             print(f"{t.days[d].date()} {w}: spread inside a cell {v.std(axis=1).mean():.2f} C | four places: {np.sqrt((e4**2).mean()):.3f} C off, at most {np.abs(e4).max():.2f}"
                   f" | one place: {np.sqrt((e1**2).mean()):.3f} C off, at most {np.abs(e1).max():.2f}", flush=True)
 
@@ -367,4 +336,4 @@ if __name__ == "__main__":
         t = rounds.Table(final=True)
         prism_files(t, pick_days(t))
     else:
-        dict(fit=fit, wide=wide, map=make, score=score, hidden=hidden, spots=spots)[step](*seconds)
+        dict(fit=fit, map=make, score=score, hidden=hidden, spots=spots)[step](*seconds)

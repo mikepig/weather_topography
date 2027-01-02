@@ -51,23 +51,23 @@ class Terrain:
                 out[n] = (self.z[rows, cols] > z[n, None]).mean(axis=1)
         return out
 
-    def features(self, lon, lat, z):
+    def grids(self):
+        """What the features need from the whole grid: made once, then asked at any number of points."""
+        out = {f"mean_{km}km": self.window(self.z, km) for km in (5, 15, 30, 60)}
+        out |= dict(top_15km=self.window(self.z, 15, "max"), floor_15km=self.window(self.z, 15, "min"),
+                    relief_30km=self.window(self.z, 30, "max") - self.window(self.z, 30, "min"))
+        var = self.window((self.z - self.z.mean())**2, 5) - (out["mean_5km"] - self.z.mean())**2
+        out["roughness_5km"] = np.sqrt(np.clip(var, 0, None))
+        out["faces_north"] = -np.gradient(self.window(self.z, 2), axis=0) / (self.km * 1000)  # slope towards the north, m per m
+        return out | dict(coast_km=self.coast())
+
+    def features(self, lon, lat, z, grids=None):
         """One column per terrain feature, in m unless noted."""
-        out = {}
-        for km in (5, 15, 30, 60):
-            out[f"above_mean_{km}km"] = z - self.pick(self.window(self.z, km), lon, lat)
-        high, low = self.window(self.z, 15, "max"), self.window(self.z, 15, "min")
-        out["below_top_15km"] = self.pick(high, lon, lat) - z
-        out["above_floor_15km"] = z - self.pick(low, lon, lat)
-        out["relief_30km"] = self.pick(self.window(self.z, 30, "max") - self.window(self.z, 30, "min"), lon, lat)
-        mean = self.window(self.z, 5)
-        var = self.window((self.z - self.z.mean())**2, 5) - (mean - self.z.mean())**2
-        out["roughness_5km"] = self.pick(np.sqrt(np.clip(var, 0, None)), lon, lat)
-        out["share_higher_30km"] = self.share_higher(lon, lat, z)
-        north = -np.gradient(self.window(self.z, 2), axis=0) / (self.km * 1000)
-        out["faces_north"] = self.pick(north, lon, lat)  # slope towards the north, m per m
-        out["coast_km"] = self.pick(self.coast(), lon, lat)
-        return out
+        at = {k: self.pick(v, lon, lat) for k, v in (grids or self.grids()).items()}
+        out = {f"above_mean_{km}km": z - at[f"mean_{km}km"] for km in (5, 15, 30, 60)}
+        out |= dict(below_top_15km=at["top_15km"] - z, above_floor_15km=z - at["floor_15km"], relief_30km=at["relief_30km"],
+                    roughness_5km=at["roughness_5km"], share_higher_30km=self.share_higher(lon, lat, z))
+        return out | {k: at[k] for k in ("faces_north", "coast_km")}
 
     def coast(self):
         """Distance to the ocean in km, at most 300."""
