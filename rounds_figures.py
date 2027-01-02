@@ -91,9 +91,10 @@ def round_maps():
                 ax.tick_params(labelleft=False)
             if where == "Western US":
                 ax.set_title(title)
+            else:
+                ax.set_xlabel("Longitude (°E)")
         row[0].set_ylabel(f"{where}\nLatitude (°N)")
         fig.colorbar(im, ax=row, label=f"{day:%-d %B %Y}, mean (°C)", extend="both", shrink=.9)
-    fig.supxlabel("Longitude (°E)", fontsize=10)
     marks = [plt.Line2D([], [], marker=k, ls="", ms=5.5, mec=GREY, mfc="white") for k in "os"]
     fig.legend(marks, ["Station with a midnight day", "Volunteer, reading moved to the midnight day"], loc="outside lower center", ncols=2)
     return fig
