@@ -22,6 +22,17 @@ Rule: a change is kept if it gains at least 0.01 °C and the 95% interval of the
 | v4.1 | v4.0 | Daily range as an input | 1.912 | 1.604 | 2.177 | 2.426 | 0.003 (0.001 to 0.006) | rejected, too small |
 | v4.0 | v3.1 | The same model on the corrected days | 1.915 | 1.605 | 2.182 | 2.429 | | start of this baseline |
 
+### Basin round (v5.x), same baseline, built on v4.9
+
+Main test: blocks of 1/4 degree are hidden. Hard case: closed basins in winter, high and low together. Rule and second test are in `LOG.md`.
+
+| Version | Built on | The one change | Together | High | Low | Hard case | Gain in the hard case (95% interval) | Main test alone |
+|---|---|---|---|---|---|---|---|---|
+| v5.2 | v5.1 | Sharing fades with climb | 1.839 | 1.571 | 2.072 | 2.203 | 0.034 (-0.007 to 0.085) | not kept |
+| v5.1 | v5.0 | Short-range term in the station field | 1.838 | 1.580 | 2.065 | 2.215 | 0.023 (-0.005 to 0.054) | not kept |
+| v5.0 | v4.9 | Station field tuned on 1,200 stations instead of 400 | 1.836 | 1.577 | 2.064 | 2.227 | 0.010 (-0.013 to 0.035) | not kept |
+| v4.9 | | reference | 1.840 | 1.586 | 2.062 | 2.237 | | |
+
 ### Final test on 2025 (one time)
 
 | Version | Mean | High | Low | Together | Gain (95% interval) |
