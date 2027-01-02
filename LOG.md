@@ -377,3 +377,5 @@ Goal: teach the station field that places in the same closed basin share their c
 - I add this test after seeing v5.0 and v5.1 in the main test. It is not a way to save them: the main test keeps its say, and the final test on 2026 will use both tests.
 - The rounds so far count as one idea in steps, so the stop rule (three in a row) starts again with the near test.
 - Next versions: v5.2 (climb), v5.3 (strength of the pools found anew each day), v5.4 (a second pass: the station field is laid once more over what the trees leave, so that places near a station follow its reading).
+
+- v5.2 (climb) in the main test: all stations 1.839 C, hard case 2.203, a gain of 0.034 (95% interval -0.007 to 0.085). Uinta floor 2.99 to 2.79. Each step helps the basins a little more, but the interval still includes zero, so it is not kept by the main test. Highs gain 0.015, lows of all stations lose 0.010.
