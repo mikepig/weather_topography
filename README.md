@@ -6,7 +6,7 @@ NOAA's NARR weather grid has one value per 32 km. In the mountains that hides al
 
 ![Maps of the western US and the Uinta Basin](results/round_maps.png)
 
-*Two days of 2025 in cells of about 1 mile. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin, with the readings of its stations. The whole West looks right. The cold pool is still too warm in this model (see [Limits](#limits)). PRISM is another model, shown for comparison only.*
+*Two days of 2025 in cells of about 1 mile. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin, with the readings of its stations. This model's cold pool is still too warm: the readings in it (dark squares) are colder than the map around them (see [Limits](#limits)). PRISM is another model, shown for comparison only.*
 
 ## Main result
 
@@ -188,7 +188,7 @@ Time windows: the target is the day from midnight to midnight, local standard ti
 
 ## Limits
 
-- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27. The map shows the problem: on 30 January 2025 it is 1.8 °C too warm at the eight stations on the floor, although the model has seen their readings. PRISM fits them better (0.1 °C too cold).
+- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27. The map shows the problem: on 30 January 2025 it is 1.8 °C too warm at the eight stations on the floor, although the model has seen their readings. PRISM fits them better (on average 0.1 °C too cold).
 - **Daily lows are the hard part.** 39% of their squared error is the same every day at the same station, so it comes from the place, not the weather. In a small test, more stations helped and more days did not.
 - **The last gains are uneven.** From v4.0 to v4.9, lows get better at 59% of the stations. The gain is largest at volunteers (0.22 °C, only 53 stations) and smallest at snow stations (0.05 °C).
 - **A map cell is an average, a thermometer is a point.** Where the station stands more than 100 m above or below the average height of its map cell, the error of the map is 1.49 °C instead of 1.32 for the daily mean.
