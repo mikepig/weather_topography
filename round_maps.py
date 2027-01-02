@@ -7,6 +7,7 @@ python round_maps.py days              pick the days and get PRISM for them
 python round_maps.py fit [seconds]     learn from all stations of 2022-2023. Start it again to go on
 python round_maps.py map [seconds]     the maps, in pieces. Start it again to go on
 python round_maps.py score             join the pieces and compare with PRISM
+python round_maps.py basin             the cold pool: every reading on the floor of the Uinta Basin, next to the maps
 python round_maps.py hidden            read the map at hidden stations, every third day of 2025
 python round_maps.py spots             would fewer places per map cell be enough?
 """
@@ -239,6 +240,24 @@ def score():
                dict(day=t.days[days], lat=lat, lon=lon)).to_netcdf(ROUNDS / "maps.nc", encoding={k: dict(zlib=True, complevel=4) for k in out})
 
 
+def basin():
+    """The cold pool in the Uinta Basin: every reading on its floor, next to the maps. The maps of the model have seen these readings."""
+    t, m, b = rounds.Table(final=True), xr.load_dataset(ROUNDS / "maps.nc"), daily.BASIN
+    d, s = pick_days(t)[0], t.sites
+    read = {w: t.readings(rounds.MODE, w, d, np.ones(len(s), bool)) for w in WHAT}
+    i = np.flatnonzero(s.LATITUDE.between(b["south"], b["north"]) & s.LONGITUDE.between(b["west"], b["east"]) & (s.z < b["top"]) & np.isfinite(read["low"]))
+    at = m.sel(day=t.days[d]).sel(lat=xr.DataArray(s.LATITUDE.values[i], dims="k"), lon=xr.DataArray(s.LONGITUDE.values[i], dims="k"), method="nearest")
+    out = pd.DataFrame(dict(station=s.NAME.values[i], height=s.z.values[i].round(), midnight_day=~t.volunteer[i, d]) | {f"read_{w}": read[w][i] for w in WHAT})
+    out["read_mean"] = (out.read_high + out.read_low) / 2
+    for k in ("noaa", "valley", BEST, "prism"):
+        out[f"{k}_mean"] = at[f"{k}_mean"].values
+    for k in (f"{BEST}_high", f"{BEST}_low", "prism_high", "prism_low"):
+        out[k] = at[k].values
+    out.round(1).to_csv(RESULTS / "round_maps_basin.csv", index=False)
+    print(out.round(1).to_string(index=False))
+    print("warmer than the readings on average:", {k: round(float((out[f"{k}_mean"] - out.read_mean).mean()), 1) for k in ("noaa", "valley", BEST, "prism")}, len(out), "stations")
+
+
 # --- is the map right? ------------------------------------------------------------------------
 
 def hidden_group(job):
@@ -337,4 +356,4 @@ if __name__ == "__main__":
         t = rounds.Table(final=True)
         prism_files(t, pick_days(t))
     else:
-        dict(fit=fit, map=make, score=score, hidden=hidden, spots=spots)[step](*seconds)
+        dict(fit=fit, map=make, score=score, basin=basin, hidden=hidden, spots=spots)[step](*seconds)
