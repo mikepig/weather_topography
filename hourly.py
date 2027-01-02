@@ -197,7 +197,7 @@ def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True,
 
     o = np.stack([t.readings(mode, what, d, use) for d in teach])
     full = np.flatnonzero(use & np.isfinite(o).all(axis=0))
-    pick = np.sort(np.random.default_rng(0).permutation(full)[:400])
+    pick = np.sort(np.random.default_rng(0).permutation(full)[:f.MOST])
     theta = f.tune(points[pick], o[:, pick], part(pick)).theta
     cov, line = f.noisy_cov(theta, points, rough), f.line(points)
     out = dict(theta=theta)

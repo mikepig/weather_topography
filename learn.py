@@ -40,6 +40,7 @@ class StationField:
 
     NAMES = ("wide_sd", "wide_km", "local_sd", "local_km", "local_m", "slope_sd", "slope_km", "noise_sd", "local_share")
     START = np.log([1.0, 400, 1.0, 60, 400, 0.5, 300, 0.7, 1.0])
+    MOST = 400  # stations used for tuning
 
     def __init__(self, theta=None, least_noise=0):
         self.theta, self.least_noise = self.START if theta is None else theta, least_noise
@@ -96,6 +97,109 @@ class StationField:
     def predict(self, points, chunk=2000):
         return np.concatenate([self.line(p) @ self.beta + self.cov(self.theta, p, self.points) @ self.weight
                                for p in np.array_split(points, max(1, len(points) // chunk))])
+
+
+class FastField(StationField):
+    """The same field, tuned on more stations. The slope of the cost is worked out by formula instead of by trial steps."""
+
+    MOST = 1200
+
+    def parts(self, theta, a):
+        """Covariance without noise, and its change with the logarithm of each setting."""
+        p = dict(zip(self.NAMES, np.exp(theta)))
+        km = np.hypot(a[:, None, 0] - a[None, :, 0], a[:, None, 1] - a[None, :, 1])
+        dz = np.abs(a[:, None, 2] - a[None, :, 2])
+        share = np.abs(a[:, None, 3] - a[None, :, 3]) if a.shape[1] > 3 else 0 * km
+        wide = p["wide_sd"]**2 * np.exp(-km / p["wide_km"])
+        local = p["local_sd"]**2 * np.exp(-km / p["local_km"] - dz / p["local_m"] - share / p["local_share"])
+        slope = p["slope_sd"]**2 * np.outer(a[:, 2] - 1500, a[:, 2] - 1500) / 1e6 * np.exp(-km / p["slope_km"])
+        return wide + local + slope, dict(
+            wide_sd=2 * wide, wide_km=wide * km / p["wide_km"], local_sd=2 * local, local_km=local * km / p["local_km"],
+            local_m=local * dz / p["local_m"], local_share=local * share / p["local_share"],
+            slope_sd=2 * slope, slope_km=slope * km / p["slope_km"])
+
+    def cost(self, theta, points, e, rough, start):
+        """The same cost as in StationField.tune, and its slope."""
+        try:
+            with np.errstate(all="ignore"):
+                k, change = self.parts(theta, points)
+                noise, extra = np.exp(theta[self.NAMES.index("noise_sd")]), 0 if rough is None else np.exp(2 * theta[-1]) * rough
+                k[np.diag_indices_from(k)] += max(noise, self.least_noise)**2 + extra
+                c = cho_factor(k, lower=True, overwrite_a=True)
+        except (np.linalg.LinAlgError, ValueError):  # impossible or endless settings
+            return 1e10, np.zeros(len(theta))
+        w = cho_solve(c, e.T)
+        cost = (e.T * w).sum() / 2 + len(e) * np.log(np.diag(c[0])).sum() + ((theta - start)**2).sum() / 8
+        inv, bad = lapack.dpotri(c[0], lower=1)
+        assert not bad
+        inv = np.tril(inv) + np.tril(inv, -1).T
+        inv = len(e) * inv - w @ w.T
+        slope = (theta - start) / 4
+        for n, name in enumerate(self.NAMES):
+            if name == "noise_sd":
+                slope[n] += np.trace(inv) * noise**2 if noise > self.least_noise else 0
+            else:
+                slope[n] += (inv * change[name]).sum() / 2
+        if rough is not None:
+            slope[-1] += (np.diag(inv) * extra).sum()
+        return cost, slope
+
+    def tune(self, points, readings, rough=None):
+        start = self.START if rough is None else np.append(self.START, 0)
+        x = self.line(points)
+        e = readings - (x @ np.linalg.lstsq(x, readings.T, rcond=None)[0]).T
+        best = minimize(self.cost, start, (points, e, rough, start), jac=True, method="L-BFGS-B", options=dict(maxiter=200))
+        assert best.fun <= self.cost(start, points, e, rough, start)[0] and np.isfinite(best.x).all()
+        self.theta = best.x
+        return self
+
+
+class NearField(FastField):
+    """One part more: places close together and at the same height share something of their own, such as a pool of cold air.
+
+    The plane drawn through all stations and the wide parts cannot see it, and without this part it would count as noise.
+    """
+
+    NAMES = (*StationField.NAMES, "pool_sd", "pool_km", "pool_m")
+    START = np.append(StationField.START, np.log([1.0, 40, 150]))
+
+    def pool(self, p, a, b):
+        km = np.hypot(a[:, None, 0] - b[None, :, 0], a[:, None, 1] - b[None, :, 1]) / p["pool_km"]
+        dz = np.abs(a[:, None, 2] - b[None, :, 2]) / p["pool_m"]
+        return p["pool_sd"]**2 * np.exp(-km - dz), dict(pool_km=km, pool_m=dz)
+
+    def cov(self, theta, a, b):
+        return StationField.cov(theta, a, b) + self.pool(dict(zip(self.NAMES, np.exp(theta))), a, b)[0]
+
+    def parts(self, theta, a):
+        k, change = super().parts(theta, a)
+        pool, far = self.pool(dict(zip(self.NAMES, np.exp(theta))), a, a)
+        return k + pool, change | dict(pool_sd=2 * pool) | {name: pool * d for name, d in far.items()}
+
+
+class PoolField(NearField):
+    """The sharing also fades with climb, the metres up from both places to the highest point between them (basins.py).
+
+    Points have three more columns: height of the smoothed land, height at which the place is joined to its station, number of that
+    station. For a station: its own smoothed height, twice, and its own number. top: highest point between every two stations.
+    """
+
+    NAMES = (*NearField.NAMES, "pool_climb")
+    START = np.append(NearField.START, np.log(150))
+
+    def __init__(self, top, **other):
+        super().__init__(**other)
+        self.top = top
+
+    def climb(self, a, b):
+        """b: stations."""
+        join = np.maximum(a[:, None, 5], self.top[np.ix_(a[:, 6].astype(int), b[:, 6].astype(int))])
+        return 2 * join - a[:, None, 4] - b[None, :, 4]
+
+    def pool(self, p, a, b):
+        k, far = super().pool(p, a, b)
+        up = self.climb(a, b) / p["pool_climb"]
+        return k * np.exp(-up), far | dict(pool_climb=up)
 
 
 def leave_out(cov, line, reading, group):

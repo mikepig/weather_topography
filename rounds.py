@@ -21,6 +21,7 @@ import pandas as pd
 import xarray as xr
 from sklearn.ensemble import ExtraTreesRegressor
 
+import basins
 import daily
 import evaluate
 import hourly
@@ -43,6 +44,9 @@ VERSIONS = {
     "v4.10": dict(add=["fine", "cover"], trees=dict(max_features=0.3), seeds=4),
     "v4.11": dict(add=["fine", "cover", "rim"], usual=True),
     "v4.12": dict(add=["fine", "cover", "rim"], volunteers=0.3),
+    "v5.0": dict(add=["fine", "cover", "rim"], field="more"),
+    "v5.1": dict(add=["fine", "cover", "rim"], field="near"),
+    "v5.2": dict(add=["fine", "cover", "rim"], field="pool"),
 }
 BEST = "v4.9"
 MODE = hourly.CHOICE
@@ -233,11 +237,23 @@ class ValleySlope(learn.StationField):
         return np.column_stack([np.ones(len(p)), z, share, share * z])
 
 
+def make_field(t, kind, place):
+    """An untuned station field of this kind, and the stations as it wants them."""
+    points, least = t.sites[daily.PLACES[place]].values.astype(float), dict(least_noise=daily.Field().least_noise)
+    if kind == "base" or place == "plain":
+        return daily.Field(), points
+    if kind == "pool":
+        top = np.load(basins.OUT)["top"]
+        low = np.diag(top)
+        return learn.PoolField(top, **least), np.c_[points, low, low, np.arange(len(low))]
+    return dict(slope=ValleySlope, more=learn.FastField, near=learn.NearField)[kind](**least), points
+
+
 def field(t, piece):
     _, run, kind, k, what, place, season = piece
     teach, ask = (np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run))
-    f = ValleySlope(least_noise=daily.Field().least_noise) if (kind, place) == ("slope", "valley") else daily.Field()
-    return hourly.station_field(t, MODE, size_of(run), k, what, t.sites[daily.PLACES[place]].values, teach, ask, f, seed=int(run == "check"))
+    f, points = make_field(t, kind, place)
+    return hourly.station_field(t, MODE, size_of(run), k, what, points, teach, ask, f, seed=int(run == "check"))
 
 
 def kind_of(version, place):

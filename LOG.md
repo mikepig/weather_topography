@@ -337,3 +337,29 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 `verify.py`: all numbers pass. A second agent got 10 claims without my reasoning, two of them false on purpose. It found both. Of the 8 real ones: 6 confirmed, 1 wrong (false terrain pixels remained), 1 overstated (RMSE called typical). I measured its objections again, they hold, and everything after the terrain was made again. The errors at hidden stations did not change in the second decimal.
 - Also from the agent: with random numbers in the hidden stations and in 2025, two refitted station fields and the map values of one group stay the same to the last digit. One flag of the model, which stations get extra noise, also looks at the reading hours of 2025. That changes it for 15 of 3,174 stations.
 - At Vernal airport, the only station on the floor with a midnight day, the map is closer (0.5 C too warm) than PRISM (1.2 too cold).
+
+## Basin round (started 2027-01-02)
+Goal: teach the station field that places in the same closed basin share their cold air.
+
+### How others do it
+- Frei 2014 (doi:10.1002/joc.3786, Switzerland) and Hiebl and Frei 2016 (doi:10.1007/s00704-015-1411-4, Austria, daily) spread station values along distances that grow when the way leads over high ground. Hiebl and Frei count 1 m of climb like 100 m of distance. In their example of a cold pool the error is about 20% larger without this. They also say that a pool without a station stays too warm.
+- Lundquist et al. 2008 (doi:10.1029/2008JD009879) map places where cold air collects from the land alone.
+- Taken from them: the idea of climb. New here: climb inside the kriging, with its strength learned from the readings.
+
+### Climb (`basins.py`)
+- Climb between two places = metres up from both to the highest point of the path that stays lowest. Almost 0 on one basin floor, large across a ridge.
+- The 450 m terrain is averaged over 10 km first. Without that the lowest path slips out through narrow river canyons: Roosevelt and Grand Junction, in two different basins, would be only 59 m apart. With it they are 709 m apart, and Roosevelt and Vernal, on the same floor, 71 m. The 10 km were chosen from such pairs, without any temperature.
+- Checked: same heights as a slow search by brute force on six pieces of land, no difference.
+
+### Test plan (written before any score)
+- Same baseline v4, same rows, same groups and same trees as v4.9. All versions are run on the user's computer with the same scikit-learn.
+- **Hard case, defined by land and season only:** December to February, stations at least 100 m below the lowest way out of their basin. 240 of 3,174 stations lie there, 93 of them have winter days with a midnight day (3,159 station-days in 2022-2023). The Uinta Basin floor is shown apart. Seven of its eight stations are volunteers, so their readings there are moved to midnight, and this does not decide anything.
+- **Rounds, one change each:**
+  - v5.0: v4.9, but the valley field is tuned on up to 1,200 stations instead of 400. 400 stations in the whole West are too far apart to show a pool.
+  - v5.1: v5.0 with a short-range term in the valley field: places close together and at the same height share something of their own. Its strength and reach are learned for each season.
+  - v5.2: v5.1, and the sharing also fades with climb.
+  - Then, by what the errors show: strength of the pool found anew each day, depth of the basin as an input of the trees, or something else.
+- **Rule.** A version is kept if high and low together gain at least 0.01 C (the old rule), or if the hard case gains at least 0.03 C (high and low together) and the error of all stations does not grow by more than 0.005 C. In both cases the 95% interval of the gain has to exclude zero.
+- **Stop** after three rounds in a row that are not kept.
+- Then the best version against v4.9 on the other split of the stations, and one final test on 2026, which has not been downloaded yet.
+- Expected: most of the gain in winter lows inside basins. Little change for all stations together.
