@@ -1,7 +1,8 @@
 """The daily model, improved version by version. Every station has the same day: midnight to midnight, local standard time.
 
 python rounds.py table dev|final|2026       line everything up. dev: 2022-2023, final: 2025
-python rounds.py work <run> <version> [s]   run: dev, check (another split of the stations), final or remote (2025), final26 (2026).
+python rounds.py work <run> <version> [s]   run: dev, near (only single places are hidden), check (another split of the stations),
+                                            final or remote (2025), final26 (2026).
                                             Works s seconds, then stops. Start it again to go on
 python rounds.py score <run> <version> ...  compare versions. The first one is the reference
 
@@ -192,12 +193,12 @@ class Table(hourly.Table):
 
 # --- the work, in pieces ---------------------------------------------------------------
 
-SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0, "final26": .25}
+SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0, "final26": .25, "near": .05}
 TEST_YEAR = {"final": FINAL_TEST, "remote": FINAL_TEST, "final26": SECOND_TEST}
 
 
 def runs(run):
-    return ("dev22", "dev23") if run == "dev" else (run,)
+    return (run + "22", run + "23") if run in ("dev", "near") else (run,)
 
 
 def groups(run):
@@ -217,7 +218,7 @@ def day_sets(t, run):
     last = y == FINAL_TEST
     return {"dev22": (first, second), "dev23": (second, first), "check": (first, second),
             "final": (first | second, last), "remote": (first | second, last & (t.days.dayofyear.values % 3 == 0)),
-            "final26": (first | second, y == SECOND_TEST)}[run]
+            "near22": (first, second), "near23": (second, first), "final26": (first | second, y == SECOND_TEST)}[run]
 
 
 def plan(run, version):
@@ -231,7 +232,8 @@ def path(piece):
 
 
 def size_of(run):
-    return SIZES["dev" if run.startswith("dev") else run]
+    """Size of the hidden blocks in degrees."""
+    return SIZES.get(run) or SIZES[run[:-2]]
 
 
 class ValleySlope(learn.StationField):
@@ -259,7 +261,8 @@ def field(t, piece):
     _, run, kind, k, what, place, season = piece
     teach, ask = (np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run))
     f, points = make_field(t, kind, place)
-    return hourly.station_field(t, MODE, size_of(run), k, what, points, teach, ask, f, seed=int(run == "check"))
+    return hourly.station_field(t, MODE, size_of(run), k, what, points, teach, ask, f, seed=int(run == "check"),
+                                teach_size=SIZES["dev"] if run.startswith("near") else None)  # the trees of the maps are taught with 1/4 degree blocks
 
 
 def kind_of(version, place):

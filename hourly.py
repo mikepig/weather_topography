@@ -185,8 +185,10 @@ def field(t, piece):
     return station_field(t, mode, size, k, what, t.sites[daily.PLACES[place]].values, teach, ask, daily.Field(), not run.startswith("dev"))
 
 
-def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True, seed=0):
+def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True, seed=0, teach_size=None):
     """Tune field f without the stations of group k, then predict that group on the days to score.
+
+    size: blocks of stations that are hidden together, in degrees. teach_size: the same for teaching the trees, if it differs.
 
     for_trees: also give what the field says at visible stations while they are hidden in turn, to teach the trees.
     """
@@ -215,7 +217,7 @@ def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True,
 
     if for_trees:
         inner = np.full(len(use), -1)
-        inner[use] = evaluate.groups(t.sites[use], size, k=5, seed=1)
+        inner[use] = evaluate.groups(t.sites[use], teach_size or size, k=5, seed=1)
         rows = []
         for n, d in enumerate(teach):
             i = seen(o[n])

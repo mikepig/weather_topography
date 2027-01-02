@@ -363,3 +363,17 @@ Goal: teach the station field that places in the same closed basin share their c
 - **Stop** after three rounds in a row that are not kept.
 - Then the best version against v4.9 on the other split of the stations, and one final test on 2026, which has not been downloaded yet.
 - Expected: most of the gain in winter lows inside basins. Little change for all stations together.
+
+### First two rounds, and what they show
+- v5.0 (tuning on 1,200 stations): all stations 1.840 to 1.836 C together, hard case 2.237 to 2.227. Not kept by the rule.
+- v5.1 (short-range term): all 1.838, hard case 2.215, a gain of 0.023 (95% interval -0.005 to 0.054). Not kept.
+- So far the pools are learned (winter lows: 1.9 C strong, 65 km wide), but the score hardly moves.
+- **Why: the test cannot see it.** I looked at the errors of v5.1 on the same day at pairs of stations. Inside basins, at the same height and without a climb, they are alike up to 10 km (correlation 0.46 to 0.51) and hardly beyond (0.0 to 0.2 at 10 to 20 km, 0 farther away). The test hides blocks of 1/4 degree, so the nearest visible station is 20 km away (median; 24 km in basins). What is left at that distance is not shared with any neighbour.
+- The fault on the map was another one: cells next to a station did not follow its reading.
+
+### Second test (written before any of its scores)
+- **Near test:** only single places are hidden (blocks of 0.05 degree), everything else is the same. The nearest visible station is then 15 km away (median; 16 in basins), 30% have one within 10 km. That is how the map is used: a typical map cell is 16 km from a station. The trees are taught with 1/4 degree blocks, as for the maps.
+- **Rule:** a version is kept if it passes the old rule in the near test, and in the main test neither all stations nor the hard case get worse by more than 0.005 C.
+- I add this test after seeing v5.0 and v5.1 in the main test. It is not a way to save them: the main test keeps its say, and the final test on 2026 will use both tests.
+- The rounds so far count as one idea in steps, so the stop rule (three in a row) starts again with the near test.
+- Next versions: v5.2 (climb), v5.3 (strength of the pools found anew each day), v5.4 (a second pass: the station field is laid once more over what the trees leave, so that places near a station follow its reading).
