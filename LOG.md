@@ -379,3 +379,10 @@ Goal: teach the station field that places in the same closed basin share their c
 - Next versions: v5.2 (climb), v5.3 (strength of the pools found anew each day), v5.4 (a second pass: the station field is laid once more over what the trees leave, so that places near a station follow its reading).
 
 - v5.2 (climb) in the main test: all stations 1.839 C, hard case 2.203, a gain of 0.034 (95% interval -0.007 to 0.085). Uinta floor 2.99 to 2.79. Each step helps the basins a little more, but the interval still includes zero, so it is not kept by the main test. Highs gain 0.015, lows of all stations lose 0.010.
+- Grilled the code of v5.4: with other readings in the hidden stations nothing changes in their predictions (4,352 of them), and 5 C more at the visible stations moves them by 5.02 C. The map code gives the same predictions as the test code to the last digit (v5.4, one hidden group, 13 days).
+- The user's computer went offline during the near test. v4.9, v5.2 and v5.4 are run on the cloud machine as well, all three with the same scikit-learn.
+
+| Date | Mistake | How it was found | What it affected | Fix | Check added |
+|---|---|---|---|---|---|
+| 2027-01-02 | I wanted to discard changes in the user's folder before an update, without looking at them first | The command was blocked | Nothing. There was only one new score table of mine | Look first, then a plain update that cannot overwrite anything | |
+| 2027-01-02 | I started the near test on the user's computer before the new code was there | Error message | A few seconds | Code updated, started again | |
