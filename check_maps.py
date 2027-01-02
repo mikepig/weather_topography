@@ -39,7 +39,7 @@ old, cover = rounds.fine_land()[map_land.SHAPE].values, rounds.cover()[map_land.
 a, b, edge = 0, [], []
 for q in some:
     i = np.flatnonzero(square == q)
-    f = map_land.terrain_at(*place[:, i], s.coast_km.values[i])
+    f = map_land.terrain_at(land, *place[:, i], s.coast_km.values[i])
     a = max(a, np.abs(f[:, :-1] - old[i]).max())
     b.append(np.abs(map_land.cover_at(*place[:, i]) - cover[i]).max(axis=1))
     on = np.abs(np.stack([(map_land.TOP - place[1, i]) * map_land.PX, (place[0, i] - map_land.LEFT) * map_land.PX]) % 1 - .5) > .499

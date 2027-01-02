@@ -310,7 +310,7 @@ def spots(cells=300):
     x, y = (v.reshape(count, -1) for v in places(land, lat, lon, rows[pick], cols[pick]))
 
     def one(n):
-        return map_land.pack(map_land.terrain_at(x[:, n], y[:, n], land.pick(coast, x[:, n], y[:, n])), map_land.cover_at(x[:, n], y[:, n], land_cover.SmallReads))
+        return map_land.pack(map_land.terrain_at(land, x[:, n], y[:, n], land.pick(coast, x[:, n], y[:, n])), map_land.cover_at(x[:, n], y[:, n], land_cover.SmallReads))
     one(0)  # compiles the loops before the threads start
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(one, range(len(pick))))

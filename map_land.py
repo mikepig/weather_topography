@@ -113,8 +113,25 @@ def cover(a, row, col, mx, my, kind, near, out):
                 out[p, k * kinds + n] = count[n] / count[kinds] if count[kinds] else np.nan
 
 
-def terrain_at(lon, lat, coast_km):
-    """SHAPE and the height at each point. The points must be close together."""
+def limits(land):
+    """Lowest and highest 450 m terrain within about 3 km, and whether the sea is that close. Made once for each Terrain."""
+    if not hasattr(land, "limits"):
+        land.limits = (ndimage.minimum_filter(land.z, 15, mode="nearest"), ndimage.maximum_filter(land.z, 15, mode="nearest"),
+                       ndimage.maximum_filter(land.ocean, 15, mode="nearest"))
+    return land.limits
+
+
+def wrong(land, z, x0, y0):
+    """Pixels of a picture whose height cannot be true: far outside the 450 m terrain around them. x0, y0: first pixel of the picture."""
+    lon = (np.arange(z.shape[1]) + x0 + .5) / SIZE * 360 - 180
+    lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (np.arange(z.shape[0]) + y0 + .5) / SIZE))))
+    at = np.ix_(land.cell(np.full(len(lat), lon[0]), lat)[0], land.cell(lon, np.full(len(lon), lat[0]))[1])
+    low, high, sea = (a[at] for a in limits(land))
+    return np.isfinite(z) & ((z < -12000) | (z > high + 300) | (~sea & ((z < low - 300) | (z < -90))))  # the sea floor is allowed near the sea
+
+
+def terrain_at(land, lon, lat, coast_km):
+    """SHAPE and the height at each point. The points must be close together. land: the 450 m terrain."""
     m = 40075016.7 * np.cos(np.radians(lat)) / SIZE
     x = ((lon + 180) / 360 * SIZE).astype(int)
     y = ((1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * SIZE).astype(int)
@@ -131,8 +148,7 @@ def terrain_at(lon, lat, coast_km):
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(put, need))
     row, col = y - y0 * 256, x - x0 * 256
-    lowest = -12000 if coast_km.min() < 20 else -90  # the sea floor, or Death Valley
-    hole = np.isfinite(z) & ((z < lowest) | (z > 5000))
+    hole = wrong(land, z, x0 * 256, y0 * 256)
     if hole.any():
         z[ndimage.binary_dilation(hole, iterations=3)] = np.nan  # the pixels beside a hole are wrong too
         near = ndimage.distance_transform_edt(np.isnan(z), return_distances=False, return_indices=True)
@@ -191,6 +207,7 @@ def points(land, rows, cols, lat, lon, spots=SPOTS):
 def pack(fine, kinds):
     """As whole numbers, to save space: heights to 0.1 m, shares and slopes to 0.0001."""
     a = fine * np.array([10 if "above" in k or "below" in k else 1e4 for k in SHAPE] + [10])
+    a[:, 15:18] = np.clip(a[:, 15:18], -32000, 32000)  # cliffs: steeper than any station, so the trees see no difference
     a[:, -1] += 2000  # room for places below the sea
     assert np.abs(a[:, :-1]).max() < 32767 and 0 <= a[:, -1].min() and a[:, -1].max() < 65535
     return dict(shape=np.round(a[:, :-1]).astype("int16"), z=np.round(a[:, -1]).astype("uint16"),
@@ -211,7 +228,7 @@ def one(job):
     i, j = points(LAND, rows, cols, LAT, LON)
     lon, lat = LAND.lon[j].ravel(), LAND.lat[i].ravel()
     try:
-        out = pack(terrain_at(lon, lat, LAND.coast_km[i, j].ravel()), cover_at(lon, lat))
+        out = pack(terrain_at(LAND, lon, lat, LAND.coast_km[i, j].ravel()), cover_at(lon, lat))
     except AssertionError:  # the other squares go on. This one is missing at the end, which stops round_maps.py
         return print(f"IMPOSSIBLE VALUES in square {a}_{b}", flush=True)
     keep = OUT / f"land_{a}_{b}.tmp.npz"
@@ -226,6 +243,7 @@ def main(seconds=1e9, workers=2):
     LAND = Terrain()
     use, LAT, LON = map_cells(LAND)
     LAND.coast_km = LAND.coast()
+    limits(LAND)
     rows, cols = np.nonzero(use)
     degree = rows // 60 * 1000 + cols // 60
     jobs = []
