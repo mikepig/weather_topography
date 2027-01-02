@@ -185,56 +185,75 @@ def field(t, piece):
     return station_field(t, mode, size, k, what, t.sites[daily.PLACES[place]].values, teach, ask, daily.Field(), not run.startswith("dev"))
 
 
+def covariance(f, points, rough):
+    """Function that gives the covariance of one day between all stations and the stations i, which read y. f: tuned field."""
+    cov = f.noisy_cov(f.theta, points, rough)
+    if not hasattr(f, "strength"):
+        return lambda i, y: cov[:, i]
+    pool, line = f.pool_part(points), f.line(points)  # a field that changes from day to day
+
+    def of_day(i, y):
+        own = np.ix_(i, i)
+        return cov[:, i] + (f.strength(cov[own], pool[own], line[i], y)**2 - 1) * pool[:, i]
+    return of_day
+
+
+def krige(k, line, i, j, y):
+    """Values at stations j from the readings y of stations i. k: covariance between all stations and i."""
+    c = cho_factor(k[i], lower=True, check_finite=False)
+    w = cho_solve(c, line[i], check_finite=False)
+    beta = np.linalg.solve(line[i].T @ w, w.T @ y)
+    return line[j] @ beta + k[j] @ cho_solve(c, y - line[i] @ beta, check_finite=False)
+
+
+def rough_stations(t, mode):
+    """Stations that get extra noise: those without a midnight day."""
+    return t.volunteer.any(axis=1).astype(float) if mode == "corrected_noise" else None
+
+
+def leave_blocks_out(t, mode, what, points, days, f, use, inner):
+    """What the tuned field says at visible stations while they are hidden in turn. Rows: station, day, reading, field."""
+    cov, line, rows = covariance(f, points, rough_stations(t, mode)), f.line(points), []
+    for d in days:
+        o = t.readings(mode, what, d, use)
+        i = np.flatnonzero(use & np.isfinite(o))
+        y = np.stack([t.readings(mode, what, d, use & (inner != g)) for g in range(5)], axis=1)[i]
+        y[np.isnan(y)] = np.broadcast_to(o[i][:, None], y.shape)[np.isnan(y)]
+        rows.append(np.c_[i, np.full(len(i), d), o[i], learn.leave_out(cov(i, o[i])[i], line[i], y, inner[i])])
+    return np.concatenate(rows)
+
+
+def inner_groups(t, use, size):
+    """Five groups of visible stations, to be hidden in turn when the trees are taught."""
+    inner = np.full(len(use), -1)
+    inner[use] = evaluate.groups(t.sites[use], size, k=5, seed=1)
+    return inner
+
+
+def tune(f, points, readings, rough, full):
+    """Tune f on some of the stations that have a reading on all days (readings: days x stations)."""
+    pick = np.sort(np.random.default_rng(0).permutation(full)[:f.MOST])
+    return f.tune(points[pick], readings[:, pick], None if rough is None else rough[pick])
+
+
 def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True, seed=0, teach_size=None):
     """Tune field f without the stations of group k, then predict that group on the days to score.
 
     size: blocks of stations that are hidden together, in degrees. teach_size: the same for teaching the trees, if it differs.
-
     for_trees: also give what the field says at visible stations while they are hidden in turn, to teach the trees.
     """
-    use = evaluate.groups(t.sites, size, seed=seed) != k
-    rough = t.volunteer.any(axis=1).astype(float) if mode == "corrected_noise" else None
-    part = lambda i: None if rough is None else rough[i]
-    seen = lambda y: np.flatnonzero(use & np.isfinite(y))
-
+    use, rough = evaluate.groups(t.sites, size, seed=seed) != k, rough_stations(t, mode)
     o = np.stack([t.readings(mode, what, d, use) for d in teach])
-    full = np.flatnonzero(use & np.isfinite(o).all(axis=0))
-    pick = np.sort(np.random.default_rng(0).permutation(full)[:f.MOST])
-    theta = f.tune(points[pick], o[:, pick], part(pick)).theta
-    cov, line = f.noisy_cov(theta, points, rough), f.line(points)
-    out = dict(theta=theta)
-    daily_ = hasattr(f, "strength")  # a field that changes from day to day
-    if daily_:
-        pool, out["strength"] = f.pool_part(points), np.full(len(t.days), np.nan)
-
-    def cov_of(d, i, y):
-        """Covariance of day d between all stations and the stations i, which read y."""
-        if not daily_:
-            return cov[:, i]
-        own = np.ix_(i, i)
-        out["strength"][d] = s = f.strength(cov[own], pool[own], line[i], y)
-        return cov[:, i] + (s**2 - 1) * pool[:, i]
-
+    tune(f, points, o, rough, np.flatnonzero(use & np.isfinite(o).all(axis=0)))
+    out = dict(theta=f.theta)
     if for_trees:
-        inner = np.full(len(use), -1)
-        inner[use] = evaluate.groups(t.sites[use], teach_size or size, k=5, seed=1)
-        rows = []
-        for n, d in enumerate(teach):
-            i = seen(o[n])
-            y = np.stack([t.readings(mode, what, d, use & (inner != g)) for g in range(5)], axis=1)[i]
-            y[np.isnan(y)] = np.broadcast_to(o[n, i][:, None], y.shape)[np.isnan(y)]
-            rows.append(np.c_[i, np.full(len(i), d), o[n, i], learn.leave_out(cov_of(d, i, o[n, i])[i], line[i], y, inner[i])])
-        out["teach"] = np.concatenate(rows)
+        out["teach"] = leave_blocks_out(t, mode, what, points, teach, f, use, inner_groups(t, use, teach_size or size))
 
-    rows = []
+    cov, line, rows = covariance(f, points, rough), f.line(points), []
     for d in ask:
         y = t.readings(mode, what, d, use)
-        i, j = seen(y), np.flatnonzero(~use & np.isfinite(t.obs[what][:, d]))
-        k = cov_of(d, i, y[i])
-        c = cho_factor(k[i], lower=True, check_finite=False)
-        w = cho_solve(c, line[i], check_finite=False)
-        beta = np.linalg.solve(line[i].T @ w, w.T @ y[i])
-        rows.append(np.c_[j, np.full(len(j), d), line[j] @ beta + k[j] @ cho_solve(c, y[i] - line[i] @ beta, check_finite=False)])
+        i, j = np.flatnonzero(use & np.isfinite(y)), np.flatnonzero(~use & np.isfinite(t.obs[what][:, d]))
+        rows.append(np.c_[j, np.full(len(j), d), krige(cov(i, y[i]), line, i, j, y[i])])
     return out | dict(ask=np.concatenate(rows))
 
 

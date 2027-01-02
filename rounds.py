@@ -31,6 +31,7 @@ from config import DAILY, DAILY_DEV, FINAL_TEST, HOURLY, RESULTS, ROUNDS, SECOND
 from terrain import KM_PER_DEGREE, Terrain
 
 # What each version changes. field: kind of station field. add: extra tree inputs. trees: settings of the trees. seeds: trees to average.
+# second: lay the station field once more over what the trees leave.
 VERSIONS = {
     "v4.0": dict(),  # the model of hourly.py on the corrected days
     "v4.1": dict(add=["range"]),
@@ -49,6 +50,7 @@ VERSIONS = {
     "v5.1": dict(add=["fine", "cover", "rim"], field="near"),
     "v5.2": dict(add=["fine", "cover", "rim"], field="pool"),
     "v5.3": dict(add=["fine", "cover", "rim"], field="daily"),
+    "v5.4": dict(add=["fine", "cover", "rim"], field="pool", second=True),
 }
 BEST = "v4.9"
 MODE = hourly.CHOICE
@@ -221,9 +223,14 @@ def day_sets(t, run):
             "near22": (first, second), "near23": (second, first), "final26": (first | second, y == SECOND_TEST)}[run]
 
 
+def steps(version):
+    return ("field", "again") if VERSIONS[version].get("second") else ("field",)
+
+
 def plan(run, version):
-    """Pieces: ('field', run, kind of field, group, high or low, place, season) and ('trees', run, version, group, high or low)."""
-    return ([("field", r, kind_of(version, p), k, w, p, s) for r, k, w, p, s in itertools.product(runs(run), groups(run), ("high", "low"), daily.PLACES, range(4))]
+    """Pieces: ('field' or 'again', run, kind of field, group, high or low, place, season) and ('trees', run, version, group, high or low)."""
+    return ([(step, r, kind_of(version, p), k, w, p, s) for step in steps(version)
+             for r, k, w, p, s in itertools.product(runs(run), groups(run), ("high", "low"), daily.PLACES, range(4))]
             + [("trees", r, version, k, w) for r, k, w in itertools.product(runs(run), groups(run), ("high", "low"))])
 
 
@@ -234,6 +241,15 @@ def path(piece):
 def size_of(run):
     """Size of the hidden blocks in degrees."""
     return SIZES.get(run) or SIZES[run[:-2]]
+
+
+def teach_size(run):
+    """Blocks that are hidden when the trees are taught. In the near test they are larger than the tested ones, as for the maps."""
+    return SIZES["dev"] if run.startswith("near") else size_of(run)
+
+
+def visible(t, run, k):
+    return evaluate.groups(t.sites, size_of(run), seed=int(run == "check")) != k
 
 
 class ValleySlope(learn.StationField):
@@ -261,8 +277,17 @@ def field(t, piece):
     _, run, kind, k, what, place, season = piece
     teach, ask = (np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run))
     f, points = make_field(t, kind, place)
-    return hourly.station_field(t, MODE, size_of(run), k, what, points, teach, ask, f, seed=int(run == "check"),
-                                teach_size=SIZES["dev"] if run.startswith("near") else None)  # the trees of the maps are taught with 1/4 degree blocks
+    return hourly.station_field(t, MODE, size_of(run), k, what, points, teach, ask, f, seed=int(run == "check"), teach_size=teach_size(run))
+
+
+def again(t, piece):
+    """What the field says at visible stations on the days to score, while they are hidden in turn. For the second pass."""
+    _, run, kind, k, what, place, season = piece
+    ask = np.flatnonzero(day_sets(t, run)[1] & (t.season == season))
+    f, points = make_field(t, kind, place)
+    f.theta = np.load(path(("field", *piece[1:])))["theta"]
+    use = visible(t, run, k)
+    return dict(ask=hourly.leave_blocks_out(t, MODE, what, points, ask, f, use, hourly.inner_groups(t, use, teach_size(run))))
 
 
 def kind_of(version, place):
@@ -335,17 +360,15 @@ def usual_gap(t, shape, gap, teach, ask):
                 ask=new[np.searchsorted(places, j), t.season[ask[:, 1].astype(int)]])
 
 
-def fit_trees(t, piece):
-    """Trees that learn what the station field gets wrong."""
-    _, run, version, k, what = piece
+def tree_inputs(t, run, version, k, what, got):
+    """Inputs of the trees. got: for the plain and the valley field, rows per station and day under each name."""
     v, other = VERSIONS[version], dict(high="low", low="high")[what]
     add = v.get("add", [])
-    got = {p: fields_of(run, kind_of(version, p), k, what, p) for p in daily.PLACES}
     beside = fields_of(run, kind_of(version, "valley"), k, other, "valley") if "range" in add else None
     more = [dict(land=land, fine=fine_land, cover=cover, rim=rim)[k]() for k in add if k != "range"]
     shape = pd.concat([t.sites[t.shape], *more], axis=1)
     use, x = [*hourly.columns(t), *(c for m in more for c in m), *(["range"] if "range" in add else [])], {}
-    for key in ("teach", "ask"):
+    for key in got["plain"]:
         a, b = got["plain"][key], got["valley"][key]
         assert (a[:, :2] == b[:, :2]).all()
         i, d = a[:, 0].astype(int), a[:, 1].astype(int)
@@ -354,6 +377,15 @@ def fit_trees(t, piece):
         if "range" in add:  # daily range of the station field: large on clear, calm days, when cold air collects in valleys
             o = pd.Series(beside[key][:, -1], pd.MultiIndex.from_arrays(beside[key][:, :2].T)).reindex(pd.MultiIndex.from_arrays(a[:, :2].T)).values
             x[key]["range"] = np.abs(b[:, -1] - o)
+    return x, use, shape
+
+
+def fit_trees(t, piece):
+    """Trees that learn what the station field gets wrong."""
+    _, run, version, k, what = piece
+    v = VERSIONS[version]
+    got = {p: fields_of(run, kind_of(version, p), k, what, p) for p in daily.PLACES}
+    x, use, shape = tree_inputs(t, run, version, k, what, got)
     gap = got["valley"]["teach"][:, 2] - x["teach"].valley
     if v.get("usual"):
         for key, u in usual_gap(t, shape, gap, got["valley"]["teach"], got["valley"]["ask"]).items():
@@ -364,17 +396,53 @@ def fit_trees(t, piece):
         i, d = got["valley"]["teach"][:, :2].astype(int).T
         weight = np.where(t.volunteer[i, d], v["volunteers"], 1.0)
     add_ = np.mean([learn.trees(**v.get("trees", {}), random_state=n).fit(x["teach"][use], gap, weight).predict(x["ask"][use]) for n in range(v.get("seeds", 1))], axis=0)
-    a = got["valley"]["ask"]
-    return dict(ask=np.c_[a[:, :2], x["ask"].plain, x["ask"].valley, x["ask"].valley + add_])
+    a, out = got["valley"]["ask"], x["ask"].valley + add_
+    if v.get("second"):
+        out = add_ + second_pass(t, run, version, k, what, got, x["teach"][use], gap)
+    return dict(ask=np.c_[a[:, :2], x["ask"].plain, x["ask"].valley, out])
+
+
+def second_pass(t, run, version, k, what, got, x, gap):
+    """The station field of readings minus the part of the trees, at hidden stations.
+
+    The first field already follows a station nearby, and the trees do not know that. So both would correct the same thing twice.
+    Each visible station gets its tree part from trees that have not seen it.
+    """
+    kind = kind_of(version, "valley")
+    seen = {p: dict(again=np.concatenate([np.load(path(("again", run, kind_of(version, p), k, what, p, s)))["ask"] for s in range(4)])) for p in daily.PLACES}
+    xa, use, _ = tree_inputs(t, run, version, k, what, seen)
+    teach, asked, hidden = got["valley"]["teach"], seen["valley"]["again"], got["valley"]["ask"]
+    inner = hourly.inner_groups(t, visible(t, run, k), teach_size(run))
+    rest = {key: np.full((len(t.days), len(t.sites)), np.nan) for key in ("teach", "ask")}
+    for g in range(5):
+        model = learn.trees(**VERSIONS[version].get("trees", {})).fit(x[inner[teach[:, 0].astype(int)] != g], gap[inner[teach[:, 0].astype(int)] != g])
+        for key, rows, inputs in (("teach", teach, x), ("ask", asked, xa["again"][use])):
+            m = inner[rows[:, 0].astype(int)] == g
+            rest[key][rows[m, 1].astype(int), rows[m, 0].astype(int)] = rows[m, 2] - model.predict(inputs[m])
+    rough, out = hourly.rough_stations(t, MODE), np.full(len(hidden), np.nan)
+    for season in range(4):
+        days = [np.flatnonzero(d & (t.season == season)) for d in day_sets(t, run)]
+        f, points = make_field(t, kind, "valley")
+        o = rest["teach"][days[0]]
+        hourly.tune(f, points, o, rough, np.flatnonzero(np.isfinite(o).all(axis=0)))
+        cov, line = hourly.covariance(f, points, rough), f.line(points)
+        for d in days[1]:
+            m, y = hidden[:, 1] == d, rest["ask"][d]
+            i = np.flatnonzero(np.isfinite(y))
+            out[m] = hourly.krige(cov(i, y[i]), line, i, hidden[m, 0].astype(int), y[i])
+    assert np.isfinite(out).all()
+    return out
 
 
 def needs(piece):
     """Pieces that must be there first."""
     if piece[0] == "field":
         return []
+    if piece[0] == "again":
+        return [("field", *piece[1:])]
     _, run, version, k, what = piece
     whats = ("high", "low") if "range" in VERSIONS[version].get("add", []) else (what,)
-    return [("field", run, kind_of(version, p), k, w, p, s) for w in whats for p in daily.PLACES for s in range(4)]
+    return [(step, run, kind_of(version, p), k, w, p, s) for step in steps(version) for w in whats for p in daily.PLACES for s in range(4)]
 
 
 def work(run, version, seconds, workers=min(4, os.cpu_count())):
@@ -383,7 +451,7 @@ def work(run, version, seconds, workers=min(4, os.cpu_count())):
     (ROUNDS / "work").mkdir(exist_ok=True)
     global T
     T = Table(final=test_year(run))
-    for kind in ("field", "trees"):
+    for kind in ("field", "again", "trees"):
         todo = [p for p in plan(run, version) if p[0] == kind and not path(p).exists() and all(path(q).exists() for q in needs(p))]
         if todo and time.time() < end:
             with get_context("fork").Pool(min(workers, len(todo))) as pool:
@@ -403,7 +471,7 @@ def piece_of_work(job):
     begin = time.time()
     if begin + SLOWEST * 1.15 > end:
         return
-    out = (fit_trees if piece[0] == "trees" else field)(T, piece)
+    out = dict(field=field, again=again, trees=fit_trees)[piece[0]](T, piece)
     keep = path(piece).with_suffix(f".{os.getpid()}.tmp.npz")
     np.savez_compressed(keep, **out)
     keep.rename(path(piece))
