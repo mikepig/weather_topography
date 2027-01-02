@@ -40,7 +40,7 @@ BEST = rounds.BEST
 assert rounds.VERSIONS[BEST] == dict(add=["fine", "cover", "rim"])  # the model below is made for this version
 WHAT = ("high", "low")
 NAMES = ["noaa_mean", *(f"{m}_{w}" for m in ("valley", BEST) for w in WHAT)]
-WORKERS = min(4, os.cpu_count())
+WORKERS = int(os.environ.get("WORKERS", min(4, os.cpu_count())))  # fewer if memory is short
 
 
 # --- the model, as in rounds.py ---------------------------------------------------------
@@ -263,13 +263,19 @@ def basin():
 def hidden_group(job):
     """The high or low of the map cells of one hidden group of stations."""
     k, what = job
+    keep = rounds.path(("maphidden", k, what))
+    if keep.exists():
+        return pd.DataFrame(dict(np.load(keep)))
     model, out = Model(T, what, "final", k), []
     at = np.flatnonzero(GROUP[STATIONS] == k)  # stations with a map cell
     i = (at[:, None] * len(map_land.SPOTS) + np.arange(len(map_land.SPOTS))).ravel()
     for n, d in enumerate(DAYS):
         v = model.predict(model.day(d), *XY[:, i], SHAPE.iloc[i], NOAA_AT[n][i])[1].reshape(len(at), -1).mean(axis=1)
-        out.append(pd.DataFrame(dict(site=STATIONS[at], day=d, what=what, value=v)))
-    return pd.concat(out)
+        out.append(pd.DataFrame(dict(site=STATIONS[at], day=d, value=v)))
+    out = pd.concat(out)
+    np.savez_compressed(keep.with_suffix(".tmp.npz"), **{c: out[c].values for c in out})
+    keep.with_suffix(".tmp.npz").rename(keep)
+    return out
 
 
 def hidden():
@@ -304,12 +310,13 @@ def hidden():
         f = daily.describe(c, T.days[d], x, y, SHAPE.z.values.astype(float))
         NOAA_AT.append(np.stack([f[k] for k in T.names], axis=1).astype("float32"))
     with get_context("fork").Pool(WORKERS) as pool:
-        got = pd.concat(pool.map(hidden_group, list(itertools.product(range(10), WHAT)), chunksize=1))
+        jobs = list(itertools.product(range(10), WHAT))
+        got = pd.concat([part.assign(what=what) for (_, what), part in zip(jobs, pool.map(hidden_group, jobs, chunksize=1))])
     got = got.pivot(index=["site", "day"], columns="what", values="value").add_prefix("map_").reset_index()
-    p = p.merge(got, on=["site", "day"], validate="1:1")
+    p = p.merge(got, on=["site", "day"], validate="1:1")  # without the station that lies outside the map
     p["map_mean"] = (p.map_high + p.map_low) / 2
     p.to_parquet(ROUNDS / "predictions_map.parquet", index=False)
-    off = np.abs(z[row, col] - s.z.values)[p.site]
+    off = np.abs(z[row[p.site], col[p.site]] - s.z.values[p.site])
     rows = []
     for name, use in (("all", off >= 0), ("cell within 100 m of the station's height", off <= 100), ("more than 100 m", off > 100)):
         for m, label in (("noaa", "NOAA grid"), (BEST, "v4.9 at the exact place"), ("map", "v4.9 as read from the map")):

@@ -11,6 +11,9 @@ python recount.py months <model>                            error of the daily m
 python recount.py bias <model> <high|low>                  average of predicted minus measured
 python recount.py count <stations|rows|days>
 python recount.py basin <model> <mean|high|low>            Vernal airport, December to February
+python recount.py map <map|v4.9|noaa> <mean|high|low>      hidden stations on every third day: read from the 1-mile map, or at the exact place
+python recount.py pool <v4.9|prism|noaa>                   map minus readings as reported, on the basin floor on 30 January 2025
+python recount.py cells                                    cells of the 1-mile map
 """
 import sys
 
@@ -55,3 +58,19 @@ elif what == "basin":
     days = pd.DatetimeIndex(np.concatenate([np.load(f"data/rounds/table_{k}.npz")["days"] for k in ("dev", "final")]))
     k = (s.NAME.values[p.site] == "VERNAL MUNI AP") & np.isin(days.month.values[p.day], (12, 1, 2))
     print(int(k.sum()), "days", round(rms(err(a[0], a[1])[k]), 2))
+elif what == "map":
+    p = pd.read_parquet("data/rounds/predictions_map.parquet")
+    print(len(p), "station-days", round(rms(err(a[0], a[1])), 3))
+elif what in ("pool", "cells"):
+    import xarray as xr
+    m = xr.open_dataset("data/rounds/maps.nc")
+    if what == "cells":
+        print(int(np.isfinite(m["v4.9_low"][0].values).sum()))
+    else:
+        with np.load("data/rounds/table_final.npz") as f:
+            n = list(pd.DatetimeIndex(f["days"])).index(pd.Timestamp("2025-01-30"))
+            read = (f["high"][:, n] + f["low"][:, n]) / 2
+        i = np.flatnonzero((s.LATITUDE > 39.9) & (s.LATITUDE < 40.7) & (s.LONGITUDE > -110.7) & (s.LONGITUDE < -109.2) & (s.z < 1700) & np.isfinite(read))
+        grid = m[a[0] + "_mean"].sel(day="2025-01-30").values
+        row, col = (np.abs(m[k].values[None] - s[c].values[i, None]).argmin(axis=1) for k, c in (("lat", "LATITUDE"), ("lon", "LONGITUDE")))
+        print(len(i), "stations", round(float(np.mean(grid[row, col] - read[i])), 2))
