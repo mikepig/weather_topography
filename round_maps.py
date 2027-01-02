@@ -198,17 +198,17 @@ def make(seconds=1e9):
     end, files = time.time() + seconds, land_files()
     T, LAND = rounds.Table(final=True), Terrain()
     LAT, LON, _ = maps.cells(LAND)
-    assert sum(len(np.load(p)["rows"]) for p in files) == map_land.map_cells(LAND)[0].sum()  # no square is missing
     GRIDS = LAND.grids()
     DAYS = pick_days(T)
     NARR = daily.local_days(FINAL_TEST, T.days[np.sort(DAYS)])
     MODELS = {w: Model(T, w) for w in WHAT}
     FIELDS = {(w, d): MODELS[w].day(d) for w in WHAT for d in DAYS}
+    T.noaa = T.gap = T.near = None  # not needed any more, and the workers need the memory
     print("model ready", flush=True)
     with get_context("fork").Pool(WORKERS) as pool:
         for _ in pool.imap_unordered(map_piece, [(p, end) for p in files], chunksize=1):
             pass
-    print(len(list(map_land.OUT.glob("map_*_*.npz"))) - len(list(map_land.OUT.glob("map_*.tmp.npz"))), "of", len(files), "pieces", flush=True)
+    print(len(list(map_land.OUT.glob("map_*_*.npz"))) - len(list(map_land.OUT.glob("map_*.tmp.npz"))), "of", len(files), "squares", flush=True)
 
 
 def score():
@@ -216,10 +216,11 @@ def score():
     t, land = rounds.Table(final=True), Terrain()
     days = pick_days(t)
     lat, lon, z = maps.cells(land)
-    full = np.full((len(days), len(NAMES), len(lat), len(lon)), np.nan, "float32")
+    use, full = map_land.map_cells(land)[0], np.full((len(days), len(NAMES), len(lat), len(lon)), np.nan, "float32")
     for p in land_files():
         f = np.load(p)
         full[:, :, f["rows"].astype(int), f["cols"].astype(int)] = np.load(p.with_name(p.name.replace("land", "map")))["got"]
+    assert (np.isfinite(full) == use).all()  # no square is missing
     out = {k: full[:, n] for n, k in enumerate(NAMES)}
     for (d, w), p in prism_files(t, days).items():
         out.setdefault(f"prism_{w}", np.full((len(days), len(lat), len(lon)), np.nan, "float32"))[days.index(d)] = maps.prism(p, lat, lon)
