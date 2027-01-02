@@ -195,7 +195,7 @@ class Table(hourly.Table):
 
 # --- the work, in pieces ---------------------------------------------------------------
 
-SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0, "final26": .25, "near": .05}
+SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0, "final26": .25, "near": .05, "maps": .25}
 TEST_YEAR = {"final": FINAL_TEST, "remote": FINAL_TEST, "final26": SECOND_TEST}
 
 
@@ -267,9 +267,7 @@ def make_field(t, kind, place):
     if kind == "base" or place == "plain":
         return daily.Field(), points
     if kind in ("pool", "daily"):
-        top = np.load(basins.OUT)["top"]
-        low = np.diag(top)
-        return dict(pool=learn.PoolField, daily=learn.DailyPool)[kind](top, **least), np.c_[points, low, low, np.arange(len(low))]
+        return dict(pool=learn.PoolField, daily=learn.DailyPool)[kind](np.load(basins.OUT)["top"], **least), np.c_[points, basins.stations_joined()]
     return dict(slope=ValleySlope, more=learn.FastField, near=learn.NearField)[kind](**least), points
 
 

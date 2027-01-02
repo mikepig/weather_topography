@@ -25,6 +25,7 @@ import pandas as pd
 import xarray as xr
 from scipy.linalg import cho_factor, cho_solve
 
+import basins
 import daily
 import evaluate
 import hourly
@@ -36,7 +37,8 @@ from config import DAILY, DAILY_DEV, FINAL_TEST, RESULTS, ROUNDS
 from terrain import Terrain
 
 BEST = rounds.BEST
-assert rounds.VERSIONS[BEST] == dict(add=["fine", "cover", "rim"])  # the model below is made for this version
+assert set(rounds.VERSIONS[BEST]) <= {"add", "field", "second"} and rounds.VERSIONS[BEST]["add"] == ["fine", "cover", "rim"]  # what the model below can do
+KIND = rounds.kind_of(BEST, "valley")
 WHAT = ("high", "low")
 NAMES = ["noaa_mean", *(f"{m}_{w}" for m in ("valley", BEST) for w in WHAT)]
 WORKERS = int(os.environ.get("WORKERS", min(4, os.cpu_count())))  # fewer if memory is short
@@ -46,7 +48,7 @@ WORKERS = int(os.environ.get("WORKERS", min(4, os.cpu_count())))  # fewer if mem
 
 def fields(what, run, k):
     """Files with the settings of the station field and what it says at hidden stations. Group k is not seen. k = all: none is hidden."""
-    return {(p, s): rounds.path(("field", run, "base", k, what, p, s)) for p in daily.PLACES for s in range(4)}
+    return {(p, s): rounds.path(("field", run, rounds.kind_of(BEST, p), k, what, p, s)) for p in daily.PLACES for s in range(4)}
 
 
 def fit_field(job):
@@ -55,25 +57,58 @@ def fit_field(job):
     if path.exists() or time.time() > end:
         return
     teach = np.flatnonzero(np.isin(T.days.year, DAILY_DEV) & (T.season == season))
-    out = hourly.station_field(T, rounds.MODE, rounds.SIZES["final"], -1, what, T.sites[daily.PLACES[place]].values, teach, teach[:1], daily.Field())
+    f, points = rounds.make_field(T, rounds.kind_of(BEST, place), place)
+    out = hourly.station_field(T, rounds.MODE, rounds.SIZES["final"], -1, what, points, teach, teach[:1], f)
     keep = path.with_suffix(f".{os.getpid()}.tmp.npz")
     np.savez_compressed(keep, **out)
     keep.rename(path)
+
+
+def solve(f, points, y, rough):
+    """Fit a tuned station field to the readings y of one day."""
+    f.points, line, cov = points, f.line(points), f.noisy_cov(f.theta, points, rough)
+    if hasattr(f, "strength"):  # a field that changes from day to day
+        f.theta = f.theta.copy()
+        f.theta[f.NAMES.index("pool_sd")] += np.log(f.strength(cov, f.pool_part(points), line, y))
+        cov = f.noisy_cov(f.theta, points, rough)
+    c = cho_factor(cov, lower=True, check_finite=False)
+    w = cho_solve(c, line, check_finite=False)
+    f.beta = np.linalg.solve(line.T @ w, w.T @ y)
+    f.weight = cho_solve(c, y - line @ f.beta, check_finite=False)
+    return f
 
 
 class Model:
     """The best version for the daily high or low, learned on 2022-2023 from the stations that are not in group k."""
 
     def __init__(self, t, what, run="maps", k="all"):
-        self.t, self.what = t, what
-        self.use = np.ones(len(t.sites), bool) if k == "all" else evaluate.groups(t.sites, rounds.size_of(run), seed=0) != k
+        self.t, self.what, self.second = t, what, rounds.VERSIONS[BEST].get("second", False)
+        self.use = np.ones(len(t.sites), bool) if k == "all" else rounds.visible(t, run, k)
+        self.rough = hourly.rough_stations(t, rounds.MODE)
         parts = {key: np.load(path) for key, path in fields(what, run, k).items()}
         self.theta = {key: f["theta"] for key, f in parts.items()}
         plain, valley = (np.concatenate([parts[p, s]["teach"] for s in range(4)]) for p in daily.PLACES)
         assert (plain[:, :2] == valley[:, :2]).all()
         i, d = plain[:, :2].astype(int).T
-        x = self.inputs(station_shape(t).iloc[i], t.noaa[d, i], plain[:, 3], valley[:, 3])
-        self.trees = learn.trees(random_state=0).fit(x, valley[:, 2] - valley[:, 3])
+        x, gap = self.inputs(station_shape(t).iloc[i], t.noaa[d, i], plain[:, 3], valley[:, 3]), valley[:, 2] - valley[:, 3]
+        self.trees = learn.trees(random_state=0).fit(x, gap)
+        if self.second:  # as in rounds.second_pass: every station gets its tree part from trees that have not seen it
+            self.inner = hourly.inner_groups(t, self.use, rounds.teach_size(run))
+            self.blind = [learn.trees().fit(x[self.inner[i] != g], gap[self.inner[i] != g]) for g in range(5)]
+            rest = np.full((len(t.days), len(t.sites)), np.nan)
+            rest[d, i] = valley[:, 2] - self.part(i, x)
+            for s in range(4):
+                f, points = rounds.make_field(t, KIND, "valley")
+                o = rest[np.unique(d[t.season[d] == s])]
+                self.theta["second", s] = hourly.tune(f, points, o, self.rough, np.flatnonzero(np.isfinite(o).all(axis=0))).theta
+
+    def part(self, i, x):
+        """What the trees add at visible stations i, from trees that have not seen them."""
+        out = np.empty(len(i))
+        for g, trees in enumerate(self.blind):
+            m = self.inner[i] == g
+            out[m] = trees.predict(x[m])
+        return out
 
     def inputs(self, shape, noaa, plain, valley):
         """What the trees see. shape: one row per place, columns as in station_shape."""
@@ -81,25 +116,35 @@ class Model:
         known = len(self.t.shape)
         return daily.Recipe.finish(q, dict(plain=plain, valley=valley))[[*hourly.columns(self.t), *shape.columns[known:]]]
 
+    def field(self, name, d):
+        """A field with the settings of day d, and the stations as it wants them. name: plain, valley or second."""
+        f, points = rounds.make_field(self.t, rounds.kind_of(BEST, "plain" if name == "plain" else "valley"), "plain" if name == "plain" else "valley")
+        f.theta = self.theta[name, self.t.season[d]]
+        return f, points
+
     def day(self, d):
-        """The two station fields of day d, ready to be asked anywhere."""
-        y, rough, out = self.t.readings(rounds.MODE, self.what, d, self.use), self.t.volunteer.any(axis=1).astype(float), {}
+        """The station fields of day d, ready to be asked anywhere."""
+        y, out, own = self.t.readings(rounds.MODE, self.what, d, self.use), {}, {}
         i = np.flatnonzero(self.use & np.isfinite(y))
-        for p, columns in daily.PLACES.items():
-            f = daily.Field(self.theta[p, self.t.season[d]])
-            f.points = self.t.sites[columns].values[i].astype(float)
-            c, line = cho_factor(f.noisy_cov(f.theta, f.points, rough[i]), lower=True, check_finite=False), f.line(f.points)
-            w = cho_solve(c, line, check_finite=False)
-            f.beta = np.linalg.solve(line.T @ w, w.T @ y[i])
-            f.weight = cho_solve(c, y[i] - line @ f.beta, check_finite=False)
-            out[p] = f
+        for p in daily.PLACES:
+            f, points = self.field(p, d)
+            if self.second:
+                own[p] = hourly.leave_blocks_out(self.t, rounds.MODE, self.what, points, [d], f, self.use, self.inner)
+            out[p] = solve(f, points[i], y[i], self.rough[i])
+        if self.second:
+            assert (own["valley"][:, 0] == i).all()
+            x = self.inputs(station_shape(self.t).iloc[i], self.t.noaa[d, i], own["plain"][:, 3], own["valley"][:, 3])
+            f, points = self.field("second", d)
+            out["second"] = solve(f, points[i], y[i] - self.part(i, x), self.rough[i])
         return out
 
-    def predict(self, field, x, y, shape, noaa):
-        """Station field and best version at places. x, y in km."""
+    def predict(self, field, x, y, shape, noaa, joined):
+        """Station field and best version at places. x, y in km. joined: where each place meets its station (basins.joined)."""
         at = dict(x=x, y=y, z=shape.z.values.astype(float), share_higher_30km=shape.share_higher_30km.values.astype(float))
-        plain, valley = (field[p].predict(np.column_stack([at[c] for c in columns])) for p, columns in daily.PLACES.items())
-        return valley, valley + self.trees.predict(self.inputs(shape, noaa, plain, valley))
+        points = {p: np.column_stack([at[c] for c in columns]) for p, columns in daily.PLACES.items()}
+        points["valley"] = points["second"] = np.c_[points["valley"], joined]
+        got = {p: f.predict(points[p]) for p, f in field.items()}
+        return got["valley"], got["second" if self.second else "valley"] + self.trees.predict(self.inputs(shape, noaa, got["plain"], got["valley"]))
 
 
 def station_shape(t):
@@ -171,22 +216,27 @@ def fit(seconds=1e9):
     print(sum(path.exists() for _, path, _ in jobs), "of", len(jobs), "fields", flush=True)
 
 
+def piece_of(path):
+    """File with the finished map of one land file."""
+    return path.with_name(path.name.replace("land", f"map-{BEST}"))
+
+
 def map_piece(job):
     """All days for the map cells of one land file."""
     path, end = job
-    out = map_land.OUT / path.name.replace("land", "map")
+    out = piece_of(path)
     if out.exists() or time.time() > end:
         return
     f = np.load(path)
     rows, cols, fine = f["rows"].astype(int), f["cols"].astype(int), map_land.unpack(f)
     lon, lat = places(LAND, LAT, LON, rows, cols)
-    shape = full_shape(T, wide_shape(LAND, lon, lat, fine["tile_z"], GRIDS), fine)
+    shape, joined = full_shape(T, wide_shape(LAND, lon, lat, fine["tile_z"], GRIDS), fine), JOIN(lon, lat)
     x, y = (a / 1e3 for a in NARR.to_xy(lon, lat))
     got = np.empty((len(DAYS), len(NAMES), len(rows)), "float32")
     for a, d in enumerate(DAYS):
         noaa = daily.describe(NARR, T.days[d], lon, lat, shape.z.values.astype(float))
         values = [noaa["bilinear"]]
-        values += [v for m in zip(*(MODELS[w].predict(FIELDS[w, d], x, y, shape, np.stack([noaa[k] for k in T.names], axis=1).astype("float32")) for w in WHAT)) for v in m]
+        values += [v for m in zip(*(MODELS[w].predict(FIELDS[w, d], x, y, shape, np.stack([noaa[k] for k in T.names], axis=1).astype("float32"), joined) for w in WHAT)) for v in m]
         got[a] = np.stack(values).reshape(len(NAMES), -1, len(rows)).mean(axis=1)  # average of the places in a cell
     keep = out.with_suffix(f".{os.getpid()}.tmp.npz")
     np.savez_compressed(keep, got=got)
@@ -194,12 +244,12 @@ def map_piece(job):
 
 
 def make(seconds=1e9):
-    global T, LAND, GRIDS, LAT, LON, NARR, MODELS, FIELDS, DAYS
+    global T, LAND, GRIDS, LAT, LON, NARR, MODELS, FIELDS, DAYS, JOIN
     end, files = time.time() + seconds, land_files()
     T, LAND = rounds.Table(final=True), Terrain()
     LAT, LON, _ = maps.cells(LAND)
     GRIDS = LAND.grids()
-    DAYS = pick_days(T)
+    DAYS, JOIN = pick_days(T), basins.Joined(LAND, T.sites)
     NARR = daily.local_days(FINAL_TEST, T.days[np.sort(DAYS)])
     MODELS = {w: Model(T, w) for w in WHAT}
     FIELDS = {(w, d): MODELS[w].day(d) for w in WHAT for d in DAYS}
@@ -208,7 +258,7 @@ def make(seconds=1e9):
     with get_context("fork").Pool(WORKERS) as pool:
         for _ in pool.imap_unordered(map_piece, [(p, end) for p in files], chunksize=1):
             pass
-    print(len(list(map_land.OUT.glob("map_*_*.npz"))) - len(list(map_land.OUT.glob("map_*.tmp.npz"))), "of", len(files), "squares", flush=True)
+    print(sum(piece_of(p).exists() for p in files), "of", len(files), "squares", flush=True)
 
 
 def score():
@@ -219,7 +269,7 @@ def score():
     use, full = map_land.map_cells(land)[0], np.full((len(days), len(NAMES), len(lat), len(lon)), np.nan, "float32")
     for p in land_files():
         f = np.load(p)
-        full[:, :, f["rows"].astype(int), f["cols"].astype(int)] = np.load(p.with_name(p.name.replace("land", "map")))["got"]
+        full[:, :, f["rows"].astype(int), f["cols"].astype(int)] = np.load(piece_of(p))["got"]
     assert (np.isfinite(full) == use).all()  # no square is missing
     out = {k: full[:, n] for n, k in enumerate(NAMES)}
     for (d, w), p in prism_files(t, days).items():
@@ -262,17 +312,17 @@ def basin():
 def hidden_group(job):
     """The high or low of the map cells of one hidden group of stations."""
     k, what = job
-    keep = rounds.path(("maphidden", k, what))
+    keep = rounds.path(("maphidden", BEST, k, what))
     if keep.exists():
         return pd.DataFrame(dict(np.load(keep)))
     model, out = Model(T, what, "final", k), []
     at = np.flatnonzero(GROUP[STATIONS] == k)  # stations with a map cell
     i = (at[:, None] * len(map_land.SPOTS) + np.arange(len(map_land.SPOTS))).ravel()
-    s, j, land = T.sites, STATIONS[at], station_shape(T)
+    s, j, land, own = T.sites, STATIONS[at], station_shape(T), basins.stations_joined()
     for n, d in enumerate(DAYS):
         fields = model.day(d)
-        v = model.predict(fields, *XY[:, i], SHAPE.iloc[i], NOAA_AT[n][i])[1].reshape(len(at), -1).mean(axis=1)
-        exact = model.predict(fields, s.x.values[j], s.y.values[j], land.iloc[j], T.noaa[d, j])[1]
+        v = model.predict(fields, *XY[:, i], SHAPE.iloc[i], NOAA_AT[n][i], JOINED[i])[1].reshape(len(at), -1).mean(axis=1)
+        exact = model.predict(fields, s.x.values[j], s.y.values[j], land.iloc[j], T.noaa[d, j], own[j])[1]
         out.append(pd.DataFrame(dict(site=j, day=d, map=v, exact=exact)))
     out = pd.concat(out)
     np.savez_compressed(keep.with_suffix(".tmp.npz"), **{c: out[c].values for c in out})
@@ -282,7 +332,7 @@ def hidden_group(job):
 
 def hidden():
     """Read the map at hidden stations, on every third day of 2025, next to the prediction of the same model for the exact place."""
-    global T, DAYS, STATIONS, XY, SHAPE, NOAA_AT, GROUP
+    global T, DAYS, STATIONS, XY, SHAPE, NOAA_AT, GROUP, JOINED
     T, land = rounds.Table(final=True), Terrain()
     s, (lat, lon, z) = T.sites, maps.cells(land)
     GROUP = evaluate.groups(s, rounds.size_of("final"), seed=0)
@@ -306,7 +356,7 @@ def hidden():
     x, y = (v.reshape(len(map_land.SPOTS), -1).T.ravel() for v in places(land, lat, lon, row[STATIONS], col[STATIONS]))
     SHAPE = full_shape(T, wide_shape(land, x, y, fine.tile_z.values), fine)
     c = daily.local_days(FINAL_TEST, T.days[DAYS])
-    XY = np.stack(c.to_xy(x, y)) / 1e3
+    XY, JOINED = np.stack(c.to_xy(x, y)) / 1e3, basins.Joined(land, s)(x, y)
     NOAA_AT = []
     for d in DAYS:
         f = daily.describe(c, T.days[d], x, y, SHAPE.z.values.astype(float))
@@ -346,14 +396,14 @@ def spots(cells=1500):
             for out, v in zip((x, y), places(land, lat, lon, f["rows"][k].astype(int), f["cols"][k].astype(int))):
                 out.append(v.reshape(count, -1).T.ravel())
     fine, x, y = pd.concat(got, ignore_index=True), np.concatenate(x), np.concatenate(y)
-    shape, days = full_shape(t, wide_shape(land, x, y, fine.tile_z.values), fine), pick_days(t)
+    shape, days, joined = full_shape(t, wide_shape(land, x, y, fine.tile_z.values), fine), pick_days(t), basins.Joined(land, t.sites)(x, y)
     c = daily.local_days(FINAL_TEST, t.days[np.sort(days)])
     four = [map_land.SPOTS.index(k) for k in ((0, 1), (1, 3), (2, 0), (3, 2))]
     for w in WHAT:
         m = Model(t, w)
         for d in days:
             f = daily.describe(c, t.days[d], x, y, shape.z.values.astype(float))
-            v = m.predict(m.day(d), *(np.stack(c.to_xy(x, y)) / 1e3), shape, np.stack([f[k] for k in t.names], axis=1).astype("float32"))[1].reshape(-1, count)
+            v = m.predict(m.day(d), *(np.stack(c.to_xy(x, y)) / 1e3), shape, np.stack([f[k] for k in t.names], axis=1).astype("float32"), joined)[1].reshape(-1, count)
             say = lambda e: f"RMSE {np.sqrt((e**2).mean()):.2f}, half within {np.median(np.abs(e)):.2f}, largest {np.abs(e).max():.2f} C"
             print(f"{t.days[d].date()} {w}: four places: {say(v[:, four].mean(axis=1) - v.mean(axis=1))} | one place: {say(v[:, map_land.SPOTS.index((1, 1))] - v.mean(axis=1))}", flush=True)
 

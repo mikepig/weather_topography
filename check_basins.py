@@ -1,8 +1,13 @@
 """Checks of the climb (basins.py) and of the station fields that use it (learn.py). Stops at the first error.
 
-python check_basins.py
+python check_basins.py           climb, and the new station fields
+python check_basins.py second    the second pass: hidden stations cannot influence their own prediction (10 minutes)
 """
+import copy
 import heapq
+import sys
+import tempfile
+from pathlib import Path
 
 import numpy as np
 from scipy.optimize import approx_fprime
@@ -38,7 +43,39 @@ def say(text, good):
     assert good
 
 
-if __name__ == "__main__":
+def whole_version(t, folder, tree):
+    """Run everything that one tree piece needs, in a folder of its own."""
+    Path(folder).mkdir()
+    rounds.path = lambda piece: Path(folder) / ("_".join(map(str, piece)) + ".npz")
+    for p in rounds.needs(tree):
+        np.savez(rounds.path(p), **dict(field=rounds.field, again=rounds.again)[p[0]](t, p))
+    return rounds.fit_trees(t, tree)["ask"]
+
+
+def second():
+    t, tree = rounds.Table(), ("trees", "near22", "v5.4", 3, "low")
+    seen = rounds.visible(t, "near22", 3)
+    few = np.zeros(len(t.days), bool)
+    for y in np.unique(t.days.year):
+        for s in range(4):
+            few[np.flatnonzero((t.days.year == y) & (t.season == s))[::5]] = True
+    fake = copy.copy(t)
+    fake.obs, fake.gap = ({k: v.copy() for k, v in q.items()} for q in (t.obs, t.gap))
+    fake.obs["low"][~seen] += 50
+    fake.gap["low"][:, ~seen[t.where]] += 20
+    for q in (t, fake):
+        q.season = np.where(few, q.season, 9)
+    with tempfile.TemporaryDirectory() as tmp:
+        one, two = (whole_version(q, f"{tmp}/{n}", tree) for n, q in enumerate((t, fake)))
+        say(f"hidden stations cannot influence their own prediction ({len(one)} predictions)", np.allclose(one, two, atol=1e-6))
+        fake.obs["low"][seen] += 5
+        three = whole_version(fake, f"{tmp}/2", tree)
+        say(f"the test works: visible stations do move them, by {np.mean(three[:, -1] - one[:, -1]):.2f} C for 5 C", abs(np.mean(three[:, -1] - one[:, -1]) - 5) < 0.5)
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["second"]:
+    second()
+elif __name__ == "__main__":
     rng, t = np.random.default_rng(0), rounds.Table()
     land = basins.smooth(Terrain())
     worst = 0

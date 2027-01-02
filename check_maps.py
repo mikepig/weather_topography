@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+import basins
 import daily
 import map_land
 import maps
@@ -50,19 +51,19 @@ ok("land cover: the same at the stations", (b[~edge] < 2e-4).all() and np.median
    f"{(b < 2e-4).sum()} of {len(b)}. The others stand exactly between two pixels of 10 m, where the two codes may take either one (largest difference {b.max():.2f})")
 
 # --- the model: one hidden group, the same predictions as in the final test --------------------
-saved = pd.read_parquet(ROUNDS / "predictions_final.parquet")
+saved, joined = pd.read_parquet(ROUNDS / "predictions_final.parquet"), basins.stations_joined()
 days = np.sort(saved.day.unique())[::45]
 for what in round_maps.WHAT:
     m, e = round_maps.Model(t, what, "final", 0), []
     for d in days:
         q = saved[(saved.day == d) & saved.site.isin(np.flatnonzero(~m.use))]
         i = q.site.values
-        got = m.predict(m.day(d), s.x.values[i], s.y.values[i], shape.iloc[i], t.noaa[d, i])[1]
+        got = m.predict(m.day(d), s.x.values[i], s.y.values[i], shape.iloc[i], t.noaa[d, i], joined[i])[1]
         e.append(np.abs(got - q[f"{rounds.BEST}_{what}"].values))
     e = np.concatenate(e)
     ok(f"{what}: map code and final test agree", e.max() < 0.02, f"{len(e)} predictions, largest difference {e.max():.4f} C")
     t.obs[what][~m.use] += 50  # a hidden station may say anything
-    again = m.predict(m.day(d), s.x.values[i], s.y.values[i], shape.iloc[i], t.noaa[d, i])[1]
+    again = m.predict(m.day(d), s.x.values[i], s.y.values[i], shape.iloc[i], t.noaa[d, i], joined[i])[1]
     t.obs[what][~m.use] -= 50
     ok(f"{what}: hidden readings change nothing", (again == got).all())
 d = int(days[0])

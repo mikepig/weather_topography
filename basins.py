@@ -137,6 +137,25 @@ def climb(top, low_a, low_b):
     return 2 * top - low_a[:, None] - low_b[None, :]
 
 
+def stations_joined():
+    """The three columns that learn.PoolField wants for the stations: smoothed height, the same again, own number."""
+    low = np.diag(np.load(OUT)["top"]).astype(float)
+    return np.c_[low, low, np.arange(len(low))]
+
+
+class Joined:
+    """The same three columns for any place: smoothed height, height at which it meets the first station, number of that station."""
+
+    def __init__(self, land, sites):
+        self.land = smooth(land)
+        start = np.full(land.z.shape, -1, "int32")
+        start[land.cell(sites.LONGITUDE.values, sites.LATITUDE.values)] = np.arange(len(sites))
+        self.level, self.label = reach(self.land.z, start)
+
+    def __call__(self, lon, lat):
+        return np.column_stack([self.land.pick(a, lon, lat) for a in (self.land.z, self.level, self.label)])
+
+
 def main():
     s, land = pd.read_csv(DAILY / "table_stations.csv"), smooth(Terrain())
     lon, lat = s.LONGITUDE.values, s.LATITUDE.values
