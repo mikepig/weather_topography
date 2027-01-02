@@ -27,4 +27,7 @@ HOURLY_YEARS = (HOURLY_TEST, *DAILY_DEV)
 
 # Third study: corrected days for every network, model improved in versions
 ROUNDS = DATA.parent / "rounds"
-FINAL_TEST = 2025         # looked at once, at the end. 2026 stays untouched
+FINAL_TEST = 2025         # looked at once, at the end
+
+# Basin round: cold air in closed basins
+SECOND_TEST = 2026        # looked at once, at the end. January to November, as far as NOAA's grid goes

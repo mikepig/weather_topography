@@ -1,6 +1,6 @@
 """Scores of the basin round: all stations, and closed basins in winter (the hard case). Plan and rule are in LOG.md.
 
-python basin_rounds.py <run> <version> ...   the first one is the reference. run: dev, check or final.
+python basin_rounds.py <run> <version> ...   the first one is the reference. run: dev, check or final26.
                                              A kind of station field (base, more, near, pool) can stand for a version: the field without trees
 """
 import sys
@@ -36,7 +36,7 @@ def together(run, versions, t):
 
 
 def score(run, versions):
-    t = rounds.Table(final=rounds.needs_2025(run))
+    t = rounds.Table(final=rounds.test_year(run))
     p = together(run, versions, t)
     winter, deep = t.season[p.day] == 0, np.load(basins.OUT)["depth"][p.site] >= basins.CLOSED_M
     truth = ~p.volunteer.values

@@ -201,6 +201,17 @@ def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True,
     theta = f.tune(points[pick], o[:, pick], part(pick)).theta
     cov, line = f.noisy_cov(theta, points, rough), f.line(points)
     out = dict(theta=theta)
+    daily_ = hasattr(f, "strength")  # a field that changes from day to day
+    if daily_:
+        pool, out["strength"] = f.pool_part(points), np.full(len(t.days), np.nan)
+
+    def cov_of(d, i, y):
+        """Covariance of day d between all stations and the stations i, which read y."""
+        if not daily_:
+            return cov[:, i]
+        own = np.ix_(i, i)
+        out["strength"][d] = s = f.strength(cov[own], pool[own], line[i], y)
+        return cov[:, i] + (s**2 - 1) * pool[:, i]
 
     if for_trees:
         inner = np.full(len(use), -1)
@@ -210,17 +221,18 @@ def station_field(t, mode, size, k, what, points, teach, ask, f, for_trees=True,
             i = seen(o[n])
             y = np.stack([t.readings(mode, what, d, use & (inner != g)) for g in range(5)], axis=1)[i]
             y[np.isnan(y)] = np.broadcast_to(o[n, i][:, None], y.shape)[np.isnan(y)]
-            rows.append(np.c_[i, np.full(len(i), d), o[n, i], learn.leave_out(cov[np.ix_(i, i)], line[i], y, inner[i])])
+            rows.append(np.c_[i, np.full(len(i), d), o[n, i], learn.leave_out(cov_of(d, i, o[n, i])[i], line[i], y, inner[i])])
         out["teach"] = np.concatenate(rows)
 
     rows = []
     for d in ask:
         y = t.readings(mode, what, d, use)
         i, j = seen(y), np.flatnonzero(~use & np.isfinite(t.obs[what][:, d]))
-        c = cho_factor(cov[np.ix_(i, i)], lower=True, check_finite=False)
+        k = cov_of(d, i, y[i])
+        c = cho_factor(k[i], lower=True, check_finite=False)
         w = cho_solve(c, line[i], check_finite=False)
         beta = np.linalg.solve(line[i].T @ w, w.T @ y[i])
-        rows.append(np.c_[j, np.full(len(j), d), line[j] @ beta + cov[np.ix_(j, i)] @ cho_solve(c, y[i] - line[i] @ beta, check_finite=False)])
+        rows.append(np.c_[j, np.full(len(j), d), line[j] @ beta + k[j] @ cho_solve(c, y[i] - line[i] @ beta, check_finite=False)])
     return out | dict(ask=np.concatenate(rows))
 
 

@@ -1,7 +1,7 @@
 """The daily model, improved version by version. Every station has the same day: midnight to midnight, local standard time.
 
-python rounds.py table dev|final            line everything up. dev: 2022-2023, final: 2025
-python rounds.py work <run> <version> [s]   run: dev, check (another split of the stations), final or remote.
+python rounds.py table dev|final|2026       line everything up. dev: 2022-2023, final: 2025
+python rounds.py work <run> <version> [s]   run: dev, check (another split of the stations), final or remote (2025), final26 (2026).
                                             Works s seconds, then stops. Start it again to go on
 python rounds.py score <run> <version> ...  compare versions. The first one is the reference
 
@@ -26,7 +26,7 @@ import daily
 import evaluate
 import hourly
 import learn
-from config import DAILY, DAILY_DEV, FINAL_TEST, HOURLY, RESULTS, ROUNDS
+from config import DAILY, DAILY_DEV, FINAL_TEST, HOURLY, RESULTS, ROUNDS, SECOND_TEST
 from terrain import KM_PER_DEGREE, Terrain
 
 # What each version changes. field: kind of station field. add: extra tree inputs. trees: settings of the trees. seeds: trees to average.
@@ -47,6 +47,7 @@ VERSIONS = {
     "v5.0": dict(add=["fine", "cover", "rim"], field="more"),
     "v5.1": dict(add=["fine", "cover", "rim"], field="near"),
     "v5.2": dict(add=["fine", "cover", "rim"], field="pool"),
+    "v5.3": dict(add=["fine", "cover", "rim"], field="daily"),
 }
 BEST = "v4.9"
 MODE = hourly.CHOICE
@@ -101,8 +102,8 @@ def other_day(sites, days, low, kind):
 
 def table(name):
     """Everything the models need for some years, saved once."""
-    years = DAILY_DEV if name == "dev" else (FINAL_TEST,)
-    r = xr.load_dataset(DAILY / "readings.nc") if name == "dev" else xr.load_dataset(HOURLY / f"readings_{FINAL_TEST}.nc")
+    years = DAILY_DEV if name == "dev" else (dict(final=FINAL_TEST).get(name) or int(name),)
+    r = xr.load_dataset(DAILY / "readings.nc") if name == "dev" else xr.load_dataset(HOURLY / f"readings_{years[0]}.nc")
     r = r.sel(time=np.isin(r.time.dt.year, years))
     st, days, high, low, _, read_at = daily.readings(r, years, hours=True)
     sites = pd.read_csv(DAILY / "table_stations.csv")  # the same stations as in the earlier studies
@@ -132,6 +133,8 @@ def table(name):
     else:
         use = np.ones(len(days), bool)
         use[[0, -1]] = False  # hours are missing there
+        if name != "final":  # a year that NOAA's grid does not cover to its end
+            use &= days.isin(xr.open_dataset(DAILY / f"narr_{years[0]}.nc").time.values[:-1])
     days, read_at, midnight, obs = days[use], read_at[:, use], midnight[:, use], {k: v[:, use] for k, v in obs.items()}
     lon, lat, z = (sites[k].values.astype(float) for k in ("LONGITUDE", "LATITUDE", "ELEVATION"))
     fields, own = [], np.full((2, len(days), len(sites)), np.nan, "float32")
@@ -140,7 +143,7 @@ def table(name):
         for day in days[days.year == year]:
             f = daily.describe(c, day, lon, lat, z)
             fields.append(np.stack([f[k] for k in f], axis=1).astype("float32"))
-        if name == "final":  # NOAA's own highs and lows, from eight 3-hourly values
+        if name != "dev":  # NOAA's own highs and lows, from eight 3-hourly values
             three = xr.load_dataset(HOURLY / f"narr_3hourly_{year}.nc").t2m.values
             for n in np.flatnonzero(days.year == year):
                 k = (days[n].dayofyear - 1) * 8 + 3
@@ -156,12 +159,12 @@ def table(name):
 
 
 class Table(hourly.Table):
-    """Development years, and the final test year only when it is asked for."""
+    """Development years, and a test year only when it is asked for. final: True for 2025, or the year."""
 
     def __init__(self, final=False):
         self.sites = s = pd.read_csv(DAILY / "table_stations.csv")
         parts = []
-        for name in ("dev", "final")[:1 + final]:
+        for name in ("dev", *([] if not final else ["final" if final in (True, FINAL_TEST) else final])):
             with np.load(ROUNDS / f"table_{name}.npz") as f:
                 parts.append({k: f[k] for k in f.files})
         assert all((p["names"] == parts[0]["names"]).all() for p in parts)
@@ -189,7 +192,8 @@ class Table(hourly.Table):
 
 # --- the work, in pieces ---------------------------------------------------------------
 
-SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0}
+SIZES = {"dev": .25, "check": .25, "final": .25, "remote": 1.0, "final26": .25}
+TEST_YEAR = {"final": FINAL_TEST, "remote": FINAL_TEST, "final26": SECOND_TEST}
 
 
 def runs(run):
@@ -201,8 +205,9 @@ def groups(run):
     return range(5 if run == "check" else 10)
 
 
-def needs_2025(run):
-    return run in ("final", "remote")
+def test_year(run):
+    """The test year that this run opens, or False."""
+    return TEST_YEAR.get(run, False)
 
 
 def day_sets(t, run):
@@ -211,7 +216,8 @@ def day_sets(t, run):
     first, second = (y == k for k in DAILY_DEV)
     last = y == FINAL_TEST
     return {"dev22": (first, second), "dev23": (second, first), "check": (first, second),
-            "final": (first | second, last), "remote": (first | second, last & (t.days.dayofyear.values % 3 == 0))}[run]
+            "final": (first | second, last), "remote": (first | second, last & (t.days.dayofyear.values % 3 == 0)),
+            "final26": (first | second, y == SECOND_TEST)}[run]
 
 
 def plan(run, version):
@@ -242,10 +248,10 @@ def make_field(t, kind, place):
     points, least = t.sites[daily.PLACES[place]].values.astype(float), dict(least_noise=daily.Field().least_noise)
     if kind == "base" or place == "plain":
         return daily.Field(), points
-    if kind == "pool":
+    if kind in ("pool", "daily"):
         top = np.load(basins.OUT)["top"]
         low = np.diag(top)
-        return learn.PoolField(top, **least), np.c_[points, low, low, np.arange(len(low))]
+        return dict(pool=learn.PoolField, daily=learn.DailyPool)[kind](top, **least), np.c_[points, low, low, np.arange(len(low))]
     return dict(slope=ValleySlope, more=learn.FastField, near=learn.NearField)[kind](**least), points
 
 
@@ -373,7 +379,7 @@ def work(run, version, seconds, workers=min(4, os.cpu_count())):
     begin, end = time.time(), time.time() + seconds
     (ROUNDS / "work").mkdir(exist_ok=True)
     global T
-    T = Table(final=needs_2025(run))
+    T = Table(final=test_year(run))
     for kind in ("field", "trees"):
         todo = [p for p in plan(run, version) if p[0] == kind and not path(p).exists() and all(path(q).exists() for q in needs(p))]
         if todo and time.time() < end:
@@ -418,7 +424,7 @@ def collect(t, run, versions):
     s, d = p.site.values, p.day.values
     for what in ("high", "low"):
         p["obs_" + what] = t.obs[what][s, d]
-        if needs_2025(run):
+        if test_year(run):
             p["noaa_" + what] = t.noaa_own[what][d, s]
     for m in {c.rsplit("_", 1)[0] for c in p if c.endswith("_high")}:
         p[m + "_mean"] = (p[m + "_high"] + p[m + "_low"]) / 2
@@ -427,15 +433,15 @@ def collect(t, run, versions):
 
 def score(run, versions):
     """Error of each version at hidden stations with a midnight day, and its change against the first version."""
-    t = Table(final=needs_2025(run))
+    t = Table(final=test_year(run))
     p = collect(t, run, versions)
-    if needs_2025(run):
+    if test_year(run):
         p.astype({k: "float32" for k in p if p[k].dtype == float}).to_parquet(ROUNDS / f"predictions_{run}.parquet", index=False)
     place = t.sites[["LATITUDE", "LONGITUDE"]].iloc[p.site].reset_index(drop=True)
     valley = t.sites.share_higher_30km.values[p.site]
     valley, basin = valley >= np.quantile(valley, .75), daily.basin_winter(t, p)
     rows = []
-    for m in [*(["noaa"] if needs_2025(run) else []), "plain", "valley", *versions]:
+    for m in [*(["noaa"] if test_year(run) else []), "plain", "valley", *versions]:
         r = dict(run=run, model=m, stations=p.site.nunique(), n=len(p))
         e = {w: (p[f"{m}_{w}"] - p["obs_" + w]).values.astype(float) for w in ("mean", "high", "low")}
         first = {w: (p[f"{versions[0]}_{w}"] - p["obs_" + w]).values.astype(float) for w in e}

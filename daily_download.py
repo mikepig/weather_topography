@@ -117,10 +117,10 @@ def crop(url, var, tmp):
     return a
 
 
-def narr(year):
-    """All fields of one year. Days are UTC days, as NOAA made them."""
+def narr(year, months=12):
+    """All fields of one year. Days are UTC days, as NOAA made them. months: how many the grid covers so far."""
     jobs = [(k, f"{NARR}monolevel/{v}.{year}.nc", v.split(".")[0]) for k, v in MONO.items()]
-    jobs += [(k, f"{NARR}pressure/{v}.{year}{m:02d}.nc", v) for k, v in LEVELS.items() for m in range(1, 13)]
+    jobs += [(k, f"{NARR}pressure/{v}.{year}{m:02d}.nc", v) for k, v in LEVELS.items() for m in range(1, months + 1)]
     with tempfile.TemporaryDirectory() as tmp:
         def field(job):
             name, url, var = job
@@ -135,7 +135,7 @@ def narr(year):
         with ThreadPoolExecutor(3) as pool:
             got = list(pool.map(field, jobs))
     out = xr.Dataset({k: xr.concat([xr.load_dataarray(p) for n, p in got if n == k], "time") for k in (*MONO, *LEVELS)})
-    assert out.sizes["time"] == len(pd.date_range(f"{year}-01-01", f"{year}-12-31"))
+    assert (out.time.values == pd.date_range(f"{year}-01-01", pd.Timestamp(year, months, 1) + pd.offsets.MonthEnd(0)).values).all()
     out["t2m"], out["t_lev"] = out.t2m - 273.15, out.t_lev - 273.15
     fixed = xr.load_dataset(DATA / "narr.nc")
     out["z_sfc"], out["lat"], out["lon"], out.attrs = fixed.z_sfc, fixed.lat, fixed.lon, fixed.attrs

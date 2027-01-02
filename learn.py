@@ -202,6 +202,26 @@ class PoolField(NearField):
         return k * np.exp(-up), far | dict(pool_climb=up)
 
 
+class DailyPool(PoolField):
+    """The strength of the pools is found anew each day, from the readings of that day."""
+
+    STRENGTH = (0.25, 0.5, 1, 1.5, 2, 3)
+
+    def pool_part(self, a):
+        return self.pool(dict(zip(self.NAMES, np.exp(self.theta))), a, a)[0]
+
+    def strength(self, cov, pool, line, reading):
+        """Factor on pool_sd with the highest likelihood. Before seeing the day, half and double are less likely than 1."""
+        costs = []
+        for s in self.STRENGTH:
+            c = cho_factor(cov + (s**2 - 1) * pool, lower=True, overwrite_a=True, check_finite=False)
+            w = cho_solve(c, np.c_[line, reading], check_finite=False)
+            a = line.T @ w
+            misfit = reading @ w[:, -1] - a[:, -1] @ np.linalg.solve(a[:, :-1], a[:, -1])
+            costs.append(misfit / 2 + np.log(np.diag(c[0])).sum() + np.log2(s)**2 / 2)
+        return self.STRENGTH[int(np.argmin(costs))]
+
+
 def leave_out(cov, line, reading, group):
     """Kriging prediction of each station from all stations outside its group, using one inverse.
 

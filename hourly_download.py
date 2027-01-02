@@ -1,9 +1,13 @@
 """Download hourly temperature, and the daily data of the later test years. Run daily_download.py first.
 
+python hourly_download.py         all years but the last test year
+python hourly_download.py 2026    the last test year, only after the model is chosen
+
 Airports: NOAA GHCNh. Snow stations: USDA NRCS (AWDB).
 Writes data/hourly/hours_<year>.nc, readings_<year>.nc, narr_3hourly_<year>.nc and data/daily/narr_<year>.nc
 """
 import io
+import sys
 import tempfile
 import time
 import warnings
@@ -16,10 +20,11 @@ import xarray as xr
 
 import daily_download
 import download
-from config import DAILY, FINAL_TEST, HOURLY, HOURLY_TEST, HOURLY_YEARS
+from config import DAILY, FINAL_TEST, HOURLY, HOURLY_TEST, HOURLY_YEARS, SECOND_TEST
 
 GHCNH = "https://www.ncei.noaa.gov/oa/global-historical-climatology-network/hourly/"
 USDA = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/"
+MONTHS = {SECOND_TEST: 11}  # months of a year that NOAA's grid covers so far
 
 
 def hourly(time, value, hours):
@@ -122,14 +127,15 @@ if __name__ == "__main__":
     HOURLY.mkdir(parents=True, exist_ok=True)
     (DAILY / "parts").mkdir(exist_ok=True)
     where = None
-    for year in (HOURLY_TEST, FINAL_TEST):
+    last = sys.argv[1:] == [str(SECOND_TEST)]
+    for year in (SECOND_TEST,) if last else (HOURLY_TEST, FINAL_TEST):
         if not (HOURLY / f"readings_{year}.nc").exists():
             daily_download.readings([year], HOURLY / f"readings_{year}.nc")
         if not (DAILY / f"narr_{year}.nc").exists():
-            daily_download.narr(year)
+            daily_download.narr(year, MONTHS.get(year, 12))
         if not (HOURLY / f"narr_3hourly_{year}.nc").exists():
             narr_3hourly(year)
-    for year in (*HOURLY_YEARS, FINAL_TEST):
+    for year in (SECOND_TEST,) if last else (*HOURLY_YEARS, FINAL_TEST):
         if not (HOURLY / f"hours_{year}.nc").exists():
             where = places() if where is None else where
             hours_of(year, where)
