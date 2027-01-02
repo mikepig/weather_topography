@@ -23,10 +23,10 @@ class SmallReads(RemoteFile):
     BLOCK = 2**18
 
 
-def read_remote(url, mode="rb"):
+def read_remote(url, mode="rb", reader=SmallReads):
     if not url.startswith("https"):  # rasterio first tries a name that does not exist
         raise FileNotFoundError(url)
-    return io.BufferedReader(SmallReads(url), 2**16)
+    return io.BufferedReader(reader(url), 2**16)
 
 
 def one_tile(tile):

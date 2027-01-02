@@ -280,3 +280,18 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - Also from the agent: with the 46 excluded fire-weather stations put back, v4.9 has 1.325, 1.535 and 2.024 C. The worst 10% of stations make 31% of the squared error of lows. The intervals resample places, not years.
 - Not confirmed by a second check: the test with half of the stations or days, and the comparison with the USDA thermometer curve. Both were measured once.
 - Next ideas, not tested: more stations from other networks, maps with v4.9, filters that run without the hidden stations, and 2026 as the next untouched year.
+
+## Maps with v4.9 (started 2027-01-02)
+
+### Plan (written before any map was made)
+- **Area and grid:** the western US in cells of 1 arc-minute, about 1 mile, the same 1,290,948 cells as the maps of v2.0 and v3.0.
+- **Value of a cell:** the average of the model at four places in it. Each of the four rows and columns of 450 m terrain inside the cell is used once. First check on 300 random cells that 16 places give nearly the same average (within 0.1 C). If not, use 16.
+- **Inputs:** exactly those of v4.9. 30 m terrain and 10 m land cover are streamed for 5.2 million places, only the results are kept. New code (`map_land.py`), because the station code is too slow for that many places.
+- **Model:** v4.9 as frozen, learned on 2022-2023, now with no station hidden. Nothing is tuned.
+- **Days:** two days of 2025, by the same rule as before: the strongest cold pool in the Uinta Basin in December to February, and the hottest day of the West. Only stations with a midnight day count. 2025 is already used as test year, so no new year is touched.
+- **Checks before the maps:** (1) the new land code gives the station values again. (2) With a group of stations hidden, the map code gives the same predictions as the final test. (3) The 450 m features and rims are the ones in the station table.
+- **Test of the map itself:** read the map at hidden stations on every third day of 2025, and compare with the error at the exact place. Expected: a little worse, because a cell is an average and a thermometer is a point. Looked at once. Nothing is chosen with it.
+- **PRISM** is shown for comparison only. It is a model too, it has seen most of these stations, and its day ends at 12 UTC.
+
+### How others could repeat it
+- Measured first: 62,436 terrain tiles (about 7 GB) and 50 land-cover files (about 5 GB) are read. The results take about 0.5 GB.

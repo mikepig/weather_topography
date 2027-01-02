@@ -273,20 +273,23 @@ def cover():
     return pd.read_csv(ROUNDS / "land_cover.csv").drop(columns="STATION")
 
 
+def rim_at(t, lon, lat, z):
+    """Height of the land around places in 16 directions, above the place itself: the lowest and the middle rim. t: Terrain."""
+    km, turn = np.arange(0.5, 60.1, 0.5), np.radians(np.arange(0, 360, 22.5))
+    reach = (5, 15, 30, 60)
+    wall = np.empty((len(reach), len(turn), len(z)))
+    for n, a in enumerate(turn):
+        up = np.stack([t.pick(t.z, lon + d * np.sin(a) / (KM_PER_DEGREE * np.cos(np.radians(lat))), lat + d * np.cos(a) / KM_PER_DEGREE) for d in km]) - z
+        wall[:, n] = [up[km <= r].max(axis=0) for r in reach]
+    return {k: v for r, w in zip(reach, wall) for k, v in ((f"lowest_rim_{r}km", w.min(axis=0)), (f"middle_rim_{r}km", np.median(w, axis=0)))}
+
+
 def rim():
-    """How enclosed a place is: height of the land around it in 16 directions. Cold air drains out over the lowest rim. Made once."""
+    """How enclosed a place is. Cold air drains out over the lowest rim. Made once."""
     out = ROUNDS / "rim.csv"
     if not out.exists():
-        s, t = pd.read_csv(DAILY / "table_stations.csv"), Terrain()
-        lon, lat, z = (s[k].values.astype(float) for k in ("LONGITUDE", "LATITUDE", "z"))
-        km, turn = np.arange(0.5, 60.1, 0.5), np.radians(np.arange(0, 360, 22.5))
-        up = np.stack([np.stack([t.pick(t.z, lon + d * np.sin(a) / (KM_PER_DEGREE * np.cos(np.radians(lat))), lat + d * np.cos(a) / KM_PER_DEGREE)
-                                 for d in km]) for a in turn]) - z  # directions x distances x stations
-        d = {}
-        for reach in (5, 15, 30, 60):
-            wall = up[:, km <= reach].max(axis=1)
-            d |= {f"lowest_rim_{reach}km": wall.min(axis=0), f"middle_rim_{reach}km": np.median(wall, axis=0)}
-        pd.DataFrame(d).round(1).to_csv(out, index=False)
+        s = pd.read_csv(DAILY / "table_stations.csv")
+        pd.DataFrame(rim_at(Terrain(), *(s[k].values.astype(float) for k in ("LONGITUDE", "LATITUDE", "z")))).round(1).to_csv(out, index=False)
     return pd.read_csv(out)
 
 
