@@ -234,7 +234,7 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - Windows, measured the same way: airports midnight local time (146 and 147 stations), snow stations midnight Pacific time in both zones (431 of 467 in the Mountain zone). 46 of 438 fire-weather stations fit another day and are not used, by the same rule. 363 days, 963,667 readings, 602,607 with a midnight day.
 - Thermometers of snow stations: the share of the USDA curve in the lows is as before (0.55, before 0.38 and 0.61), in the highs still none. But their highs are now 1.27 C below nearby fire-weather stations, in 2022 and 2023 it was 0.79 and 0.96. New sensors are a likely cause, which is a guess. Not corrected. Snow stations are shown apart in the test.
 - The USDA server refused a few requests for hourly readings (403). The downloader waited and went on. 4% of the days of the moved snow stations have no hourly readings and are left out.
-- The user's computer went offline during the check run. The rest runs on the cloud machine. Both machines gave the same numbers to 0.0004 C before.
+- The user's computer went offline during the check run. The rest runs on the cloud machine. Both machines gave the same numbers to 0.0004 C before (the station field. The trees differ more, see the maps).
 - The remote test uses every third day of 2025, to save time. Decided before any score.
 
 ### The same comparison on another split of the stations (before the final test)
@@ -304,6 +304,10 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 | 2027-01-02 | I expected four places per map cell to be enough | The check on 300 cells | No map. The land had to be collected again, about 15 minutes lost | 16 places | `round_maps.py spots` |
 | 2027-01-02 | The terrain tiles have small holes with impossible heights (such as 32,767 m), and wrong depths in the Salton Sea | The run stops at impossible heights | No station: those near the holes have the same values without them | Holes are skipped. A place inside one moves to the closest good pixel | `map_land.py` |
 | 2027-01-02 | My first rule for holes only caught heights that are impossible anywhere. Pixels beside a hole can be wrong by a few hundred metres to 2.5 km and passed | Lowest and highest pixel near every place compared with the 450 m terrain | At most 17 finished squares of 382. 4 more had stopped | New rule: a pixel more than 300 m outside the 450 m terrain within 3 km is a hole. All squares made with the first rule were checked again or made again | `map_land.wrong` |
+| 2027-01-02 | The second rule still let about 40 lone false pixels through, such as 1,417 m in a valley at 790 to 870 m (Lake Isabella) | Second agent | The daily mean of 431 map cells by more than 0.01 C, at most by 0.43 (lows 0.89). 2 of 3,174 stations of the model: San Diego airport (55 m in one measure) and Bremerton (0.1 m). The model is not changed | New rule for blobs smaller than about 200 m that stick out twice as far as the land around them varies. Terrain of all squares made again: 62 files changed | `map_land.wrong` |
+| 2027-01-02 | My first version of that rule also removed real canyons (Owyhee) and rock towers (Shiprock, Devils Tower) | Tested on known places before use | Nothing, 10 minutes | Only blobs count, not long shapes | |
+| 2027-01-02 | "One place per cell is typically 0.7 to 0.8 C off." That is the RMSE. Half of the cells are within 0.33 C | Second agent | README text | Both numbers given | `round_maps.py spots` |
+| 2027-01-02 | I said that both machines give the same numbers. That holds for the station field. The trees differ between versions of scikit-learn: on 11 days and 324 stations the lows of 1.7.2 and 1.9.1 differ by 0.23 C (RMSE), on average by 0.01. At the hidden stations the errors differ by 0.003 C or less | Second agent, then measured with both versions on one machine | The map was compared with the exact place from another version | The test now asks the same trees for both. README says so | |
 | 2027-01-02 | The test at hidden stations crashed after 48 minutes, because one station lies outside the map, and had saved nothing | Error message | Time only | The station is left out. Every finished group is saved | |
 
 ### Size and time
@@ -311,21 +315,25 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 - The sandbox on the user's computer may not open the terrain server, so the land is collected on the cloud machine. The model and the maps run on the user's computer.
 
 ### Result
-- **Maps:** 1,290,948 cells for 30 January and 13 July 2025, made on the user's computer in 52 minutes. `check_maps.py finished` passes. In 3 of 2.6 million cells the low is not below the high.
+- **Maps:** 1,290,948 cells for 30 January and 13 July 2025, made on the user's computer in 52 minutes (62 squares made again later, see the mistakes). `check_maps.py finished` passes. In 3 of 2.6 million cells the low is not below the high.
 - **The map at hidden stations** (every third day of 2025, 200,679 station-days, 1,695 stations, looked at once):
 
 | | Mean | High | Low |
 |---|---|---|---|
 | NOAA grid | 2.91 | 3.87 | 3.96 |
-| v4.9 at the exact place | 1.32 | 1.53 | 2.02 |
+| v4.9 at the exact place, same trees | 1.32 | 1.53 | 2.01 |
 | **v4.9 read from the 1-mile map** | **1.36** | **1.59** | **2.10** |
 
-- As expected a little worse. At the 253 stations that stand more than 100 m above or below their map cell it is 1.49 against 1.32 C for the mean.
-- **Difference from PRISM** (not an error, and its day ends at 12 UTC), daily mean: 1.60 C on the cold day and 1.54 on the hot day. NOAA grid 2.75 and 3.04, stations only 1.68 and 1.51. On the hot day our lows are 1.1 C warmer than PRISM's. Part of that can come from the other day window.
-- **The Uinta Basin is still wrong, and now it can be seen.** On 30 January the map is 1.8 C warmer than the eight readings on the basin floor, although the model has seen them (stations only 2.3, NOAA grid 3.7, PRISM 0.1 colder). Duchesne reads -8.6 C and gets -4.1. Seven of the eight are volunteers.
+- As expected a little worse. At the 253 stations that stand more than 100 m above or below their map cell it is 1.49 against 1.32 C for the mean. The 95% interval of the difference for all stations is 0.03 to 0.06 C (second agent).
+- **Difference from PRISM** (not an error, and its day ends at 12 UTC), daily mean: 1.60 C on the cold day and 1.54 on the hot day. NOAA grid 2.75 and 3.04, station field alone 1.68 and 1.51. On the hot day our lows are 1.1 C warmer than PRISM's. Part of that can come from the other day window.
+- **The Uinta Basin is still wrong, and now it can be seen.** On 30 January the map is 1.8 C warmer than the eight readings on the basin floor, although the model has seen them (station field alone 2.3, NOAA grid 3.7, PRISM 0.1 colder). Duchesne reads -8.6 C and gets -4.1. Seven of the eight are volunteers.
 - Likely reason (not tested): in winter the station field allows 1.8 C of noise at every station and more at volunteers, and its local part reaches over several hundred km. So it takes a pool of 50 km for noise.
 
 ### Next ideas (not tested)
 - A short-range term in the station field, for places in the same closed basin. To be chosen on 2022-2023, with the basin as the hard case.
 - More stations from other networks, maps for more days, and 2026 as the next untouched year.
 
+### Self-check of the maps (2027-01-02)
+`verify.py`: all numbers pass. A second agent got 10 claims without my reasoning, two of them false on purpose. It found both. Of the 8 real ones: 6 confirmed, 1 wrong (false terrain pixels remained), 1 overstated (RMSE called typical). I measured its objections again, they hold, and everything after the terrain was made again. The errors at hidden stations did not change in the second decimal.
+- Also from the agent: with random numbers in the hidden stations and in 2025, two refitted station fields and the map values of one group stay the same to the last digit. One flag of the model, which stations get extra noise, also looks at the reading hours of 2025. That changes it for 15 of 3,174 stations.
+- At Vernal airport, the only station on the floor with a midnight day, the map is closer (0.5 C too warm) than PRISM (1.2 too cold).

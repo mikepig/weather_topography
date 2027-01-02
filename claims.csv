@@ -36,7 +36,7 @@ N34,"NOAA grid corrected for height daily mean",python recount.py height,2.33,0.
 N35,"Share of station-days from snow and fire-weather stations (%)",python recount.py network SR,77,0.51,,
 N36,"Cells of the 1-mile map",python recount.py cells,1290948,0,,
 N37,"Map read at hidden stations daily mean",python recount.py map map mean,1.36,0.0051,,
-N38,"Same stations and days at the exact place daily mean",python recount.py map v4.9 mean,1.32,0.0051,,
+N38,"Same stations and days at the exact place daily mean",python recount.py map exact mean,1.32,0.0051,,
 N39,"Map minus readings on the basin floor on 30 January 2025",python recount.py pool v4.9,1.8,0.051,,
 N40,"PRISM minus readings on the basin floor on 30 January 2025",python recount.py pool prism,-0.1,0.051,,
 W1,"2025 was scored once and was not used to choose the version",,,,passed,second agent
@@ -49,8 +49,9 @@ W7,"Scripts and arguments in the README exist",,,,passed,second agent
 W8,"The references lead to the right papers",,,,passed,Crossref and DataCite records
 W9,"In a small test more stations helped and more days did not",,,,not confirmed,measured once
 W10,"The data do not show the full USDA thermometer error",,,,not confirmed,measured once
-W11,"The map code gives the same predictions as the final test when a group of stations is hidden",,,,,
-W12,"At stations more than 100 m above or below their map cell the map has 1.49 instead of 1.32 C for the daily mean",,,,,
-W13,"One place per map cell is typically 0.7 to 0.8 C off the average of 16 places for daily lows",,,,,
+W11,"The map code gives the same predictions as the final test when a group of stations is hidden",,,,passed,check_maps.py
+W12,"At stations more than 100 m above or below their map cell the map has 1.49 instead of 1.32 C for the daily mean",,,,passed,second agent
+W13,"One place per map cell is within 0.3 C of the average of 16 places in half of the cells for daily lows (RMSE 0.7 to 0.8)",,,,passed,second agent
 W14,"A new day takes about 25 minutes on four cores once the land is collected",,,,passed,measured: 52 minutes for two days
-W15,"The model has seen the eight readings on the basin floor that its map misses by 1.8 C",,,,,
+W15,"The model has seen the eight readings on the basin floor that its map misses by 1.8 C",,,,passed,second agent
+W16,"Another version of scikit-learn changes single lows by about 0.2 C and the errors by less than 0.01",,,,passed,measured with both versions

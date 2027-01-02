@@ -6,7 +6,7 @@ NOAA's NARR weather grid has one value per 32 km. In the mountains that hides al
 
 ![Maps of the western US and the Uinta Basin](results/round_maps.png)
 
-*Two days of 2025 in cells of about 1 mile. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin, with the readings of its stations. This model's cold pool is still too warm: the readings in it (dark squares) are colder than the map around them (see [Limits](#limits)). PRISM is another model, shown for comparison only.*
+*Two days of 2025 in cells of about 1 mile. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin, with the readings of its stations. This model's cold pool is still too warm: the readings in it (dark squares) are colder than the map around them (see [Limits](#limits)). The station field is step 2 of the model alone. PRISM is another model, shown for comparison only.*
 
 ## Main result
 
@@ -55,7 +55,7 @@ flowchart LR
 
 The daily high and the daily low are modelled apart. The daily mean is the average of the two.
 
-**Maps.** A map cell is 1 arc-minute wide, about 1 mile. The model is asked at 16 places in each cell, and the cell gets their average. One place per cell is not enough: for daily lows it is typically 0.7 to 0.8 °C away from that average.
+**Maps.** A map cell is 1 arc-minute wide, about 1 mile. The model is asked at 16 places in each cell, and the cell gets their average. One place per cell is not enough: for daily lows it is within about 0.3 °C of that average in only half of the cells (RMSE 0.7 to 0.8).
 
 ## Model versions
 
@@ -188,13 +188,14 @@ Time windows: the target is the day from midnight to midnight, local standard ti
 
 ## Limits
 
-- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27. The map shows the problem: on 30 January 2025 it is 1.8 °C too warm at the eight stations on the floor, although the model has seen their readings. PRISM fits them better (on average 0.1 °C too cold).
+- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27. The map shows the problem: on 30 January 2025 it is on average 1.8 °C too warm at the eight stations on the floor, although the model has seen their readings. Duchesne alone is 4.5 °C too warm. PRISM fits them better (on average 0.1 °C too cold). It is built from station readings too, probably including these.
 - **Daily lows are the hard part.** 39% of their squared error is the same every day at the same station, so it comes from the place, not the weather. In a small test, more stations helped and more days did not.
 - **The last gains are uneven.** From v4.0 to v4.9, lows get better at 59% of the stations. The gain is largest at volunteers (0.22 °C, only 53 stations) and smallest at snow stations (0.05 °C).
 - **A map cell is an average, a thermometer is a point.** Where the station stands more than 100 m above or below the average height of its map cell, the error of the map is 1.49 °C instead of 1.32 for the daily mean.
 - **Needs stations.** The model needs readings of the day it maps. It is not a forecast.
 - **Snow-station thermometers.** The USDA reports a [known bias](https://www.nrcs.usda.gov/resources/guides-and-instructions/air-temperature-bias-correction) in older sensors and is replacing them. Our data do not show the full error, so nothing was corrected.
 - **Fire-weather stations.** No hourly data of our own. Of those that can be compared with neighbours, 1 in 10 clearly fits another day and is not used as truth. With those stations included, the errors are about 0.01 °C higher. A third could not be tested.
+- **Small differences between computers.** The trees come out slightly different in another version of scikit-learn: single lows differ by about 0.2 °C, the errors in the tables by less than 0.01.
 - **Maps of two days so far.** Once the land is collected, a new day takes about 25 minutes on a laptop with four cores.
 
 ## Repository
