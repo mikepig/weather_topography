@@ -4,9 +4,9 @@
 
 NOAA's NARR weather grid has one value per 32 km. In the mountains that hides almost everything: a summit, a slope and a cold valley can share one grid cell. This project asks how much of the local temperature can be recovered from topography, and tests every answer on real stations that the model has never seen.
 
-![Maps of the western US and the Uinta Basin](results/daily_maps.png)
+![Maps of the western US and the Uinta Basin](results/round_maps.png)
 
-*Two days of 2020. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin. "New model" is an earlier version here (v3.0).*
+*Two days of 2025 in cells of about 1 mile. Top: the hottest day of the West. Bottom: the strongest cold pool in the Uinta Basin, with the readings of its stations. The whole West looks right. The cold pool is still too warm in this model (see [Limits](#limits)). PRISM is another model, shown for comparison only.*
 
 ## Main result
 
@@ -27,6 +27,7 @@ Error at stations that were hidden from the model, in 2025, a year it was not bu
 - 89% of the daily means are within 2 °C of the thermometer, 61% within 1 °C. For the NOAA grid it is 53% and 28%.
 - In remote places, about 35 km from the nearest visible station, the error of the daily mean is 1.41 °C (every third day of 2025).
 - Averaged over a month, the error is 0.91 °C.
+- Read from the 1-mile map instead of at the exact place of the thermometer, the error of the daily mean is 1.36 °C instead of 1.32 (every third day of 2025).
 - The NOAA grid is on average 1.3 °C too cold for daily highs and 1.9 °C too warm for daily lows.
 
 ## Approach
@@ -54,6 +55,8 @@ flowchart LR
 
 The daily high and the daily low are modelled apart. The daily mean is the average of the two.
 
+**Maps.** A map cell is 1 arc-minute wide, about 1 mile. The model is asked at 16 places in each cell, and the cell gets their average. One place per cell is not enough: for daily lows it is typically 0.7 to 0.8 °C away from that average.
+
 ## Model versions
 
 | Version | Predicts | What was new | Tested on | Error of the mean | Code |
@@ -80,10 +83,11 @@ The errors of v3.0, v3.1 and v4 should not be compared directly: the years diffe
 | 3. Days | Does it work for single days? | Yes: 1.59 °C against 3.02 for the NOAA grid. Lows are harder than highs. |
 | 4. Same day | Do stations disagree because their days differ? | Partly. The gain for the model is small (0.04 °C for lows), but the scores became fairer. |
 | 5. Place | What is left, and does it hold in a recent year? | 43% of the squared error of lows was the same every day at the same station. Describing the land around it better is what helped. It holds in 2025. |
+| 6. Maps | Is the map as good as the test at single places? | Almost: 1.36 against 1.32 °C at hidden stations. The cold pool in the Uinta Basin is still too warm. |
 
 ## Setup
 
-Python 3.10 or later, about 4 GB of memory and 4 GB of disk.
+Python 3.10 or later, about 4 GB of memory and 6 GB of disk.
 
 ```bash
 git clone https://github.com/mikepig/weather_topography.git
@@ -142,6 +146,20 @@ python rounds.py work remote v4.9 # remote places, about 45 minutes
 python rounds.py work remote v4.0
 python rounds.py score remote v4.0 v4.9
 python rounds_figures.py
+```
+
+**5. 1-mile maps** (v4.9), after step 4
+
+```bash
+python round_maps.py days         # picks the two days and gets PRISM for them
+python map_land.py                # land at 20 million places: reads 11 GB, keeps 1.2 GB, about 1.5 hours
+python round_maps.py fit          # learns from all stations, 2 minutes
+python round_maps.py map          # both days, about 50 minutes. Can be stopped and started again
+python round_maps.py score
+python round_maps.py basin        # the cold pool next to its readings
+python round_maps.py hidden       # reads the map at hidden stations, about 15 minutes
+python check_maps.py finished
+python rounds_figures.py
 python verify.py                  # the numbers of this page, computed again
 ```
 
@@ -166,18 +184,18 @@ Time windows: the target is the day from midnight to midnight, local standard ti
 - **Hidden years.** Versions are chosen on 2022 and 2023. Each test year (2019, 2020, 2021, 2025) was scored once, after the model was fixed and written down.
 - **Remote places.** The same test with blocks of one degree, where the nearest visible station is typically 35 km away.
 - **Same rows for all.** All versions of v4 are scored on exactly the same stations and days.
-- **Checks.** `check.py`, `check_daily.py`, `check_hourly.py` and `check_rounds.py` test the code on real data, for example that changing a hidden station does not change its prediction. `verify.py` computes the numbers of this page again from the data (`claims.csv`). The findings are also checked by a second AI agent that tries to prove them wrong.
+- **Checks.** `check.py`, `check_daily.py`, `check_hourly.py`, `check_rounds.py` and `check_maps.py` test the code on real data, for example that changing a hidden station does not change its prediction. `verify.py` computes the numbers of this page again from the data (`claims.csv`). The findings are also checked by a second AI agent that tries to prove them wrong.
 
 ## Limits
 
-- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27.
+- **Uinta Basin floor in winter.** Cold air can be trapped there for weeks. Only one station on the floor reports a true midnight day, which makes it hard to judge. In the winter months of 2025 the model (1.34 °C) is no better there than stations only (1.32). The NOAA grid has 2.27. The map shows the problem: on 30 January 2025 it is 1.8 °C too warm at the eight stations on the floor, although the model has seen their readings. PRISM fits them better (0.1 °C too cold).
 - **Daily lows are the hard part.** 39% of their squared error is the same every day at the same station, so it comes from the place, not the weather. In a small test, more stations helped and more days did not.
 - **The last gains are uneven.** From v4.0 to v4.9, lows get better at 59% of the stations. The gain is largest at volunteers (0.22 °C, only 53 stations) and smallest at snow stations (0.05 °C).
-- **A station is a point.** The test asks for the temperature at one thermometer, not the average of a square mile.
+- **A map cell is an average, a thermometer is a point.** Where the station stands more than 100 m above or below the average height of its map cell, the error of the map is 1.49 °C instead of 1.32 for the daily mean.
 - **Needs stations.** The model needs readings of the day it maps. It is not a forecast.
 - **Snow-station thermometers.** The USDA reports a [known bias](https://www.nrcs.usda.gov/resources/guides-and-instructions/air-temperature-bias-correction) in older sensors and is replacing them. Our data do not show the full error, so nothing was corrected.
 - **Fire-weather stations.** No hourly data of our own. Of those that can be compared with neighbours, 1 in 10 clearly fits another day and is not used as truth. With those stations included, the errors are about 0.01 °C higher. A third could not be tested.
-- **No new maps yet.** v4.9 predicts at stations so far. The maps are from v3.0. Mapping v4.9 needs the 30 m terrain and land cover for the whole West.
+- **Maps of two days so far.** Once the land is collected, a new day takes about 25 minutes on a laptop with four cores.
 
 ## Repository
 
@@ -189,7 +207,8 @@ Time windows: the target is the day from midnight to midnight, local standard ti
 | `models.py` | topography formulas from the literature |
 | `learn.py` | station field and trees |
 | `evaluate.py`, `daily.py`, `hourly.py`, `rounds.py` | the four studies: build, test, score |
-| `maps.py`, `daily_maps.py` | maps |
+| `map_land.py`, `round_maps.py` | 1-mile maps with v4.9 |
+| `maps.py`, `daily_maps.py` | maps with v2.0 and v3.0 |
 | `check*.py` | checks of data and code |
 | `verify.py`, `claims.csv`, `recount.py` | compute the numbers of this page again |
 | `*figures.py` | figures |

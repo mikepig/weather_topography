@@ -1,0 +1,10 @@
+stations,model,n,places,mean,high,low
+all,NOAA grid,200679,1695,2.914,3.874,3.958
+all,v4.9 at the exact place,200679,1695,1.32,1.527,2.017
+all,v4.9 as read from the map,200679,1695,1.362,1.587,2.096
+cell within 100 m of the station's height,NOAA grid,170480,1442,2.894,3.852,4.032
+cell within 100 m of the station's height,v4.9 at the exact place,170480,1442,1.32,1.497,2.045
+cell within 100 m of the station's height,v4.9 as read from the map,170480,1442,1.338,1.507,2.092
+more than 100 m,NOAA grid,30199,253,3.022,3.998,3.512
+more than 100 m,v4.9 at the exact place,30199,253,1.32,1.682,1.85
+more than 100 m,v4.9 as read from the map,30199,253,1.491,1.981,2.12

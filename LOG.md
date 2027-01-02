@@ -303,7 +303,29 @@ A second agent got 17 claims without my reasoning, with the task to prove them w
 |---|---|---|---|---|---|
 | 2027-01-02 | I expected four places per map cell to be enough | The check on 300 cells | No map. The land had to be collected again, about 15 minutes lost | 16 places | `round_maps.py spots` |
 | 2027-01-02 | The terrain tiles have small holes with impossible heights (such as 32,767 m), and wrong depths in the Salton Sea | The run stops at impossible heights | No station: those near the holes have the same values without them | Holes are skipped. A place inside one moves to the closest good pixel | `map_land.py` |
+| 2027-01-02 | My first rule for holes only caught heights that are impossible anywhere. Pixels beside a hole can be wrong by a few hundred metres to 2.5 km and passed | Lowest and highest pixel near every place compared with the 450 m terrain | At most 17 finished squares of 382. 4 more had stopped | New rule: a pixel more than 300 m outside the 450 m terrain within 3 km is a hole. All squares made with the first rule were checked again or made again | `map_land.wrong` |
+| 2027-01-02 | The test at hidden stations crashed after 48 minutes, because one station lies outside the map, and had saved nothing | Error message | Time only | The station is left out. Every finished group is saved | |
 
 ### Size and time
 - Read: 62,436 terrain tiles (7.1 GB) and 53 land-cover files (3.9 GB). Kept: about 1.2 GB.
 - The sandbox on the user's computer may not open the terrain server, so the land is collected on the cloud machine. The model and the maps run on the user's computer.
+
+### Result
+- **Maps:** 1,290,948 cells for 30 January and 13 July 2025, made on the user's computer in 52 minutes. `check_maps.py finished` passes. In 3 of 2.6 million cells the low is not below the high.
+- **The map at hidden stations** (every third day of 2025, 200,679 station-days, 1,695 stations, looked at once):
+
+| | Mean | High | Low |
+|---|---|---|---|
+| NOAA grid | 2.91 | 3.87 | 3.96 |
+| v4.9 at the exact place | 1.32 | 1.53 | 2.02 |
+| **v4.9 read from the 1-mile map** | **1.36** | **1.59** | **2.10** |
+
+- As expected a little worse. At the 253 stations that stand more than 100 m above or below their map cell it is 1.49 against 1.32 C for the mean.
+- **Difference from PRISM** (not an error, and its day ends at 12 UTC), daily mean: 1.60 C on the cold day and 1.54 on the hot day. NOAA grid 2.75 and 3.04, stations only 1.68 and 1.51. On the hot day our lows are 1.1 C warmer than PRISM's. Part of that can come from the other day window.
+- **The Uinta Basin is still wrong, and now it can be seen.** On 30 January the map is 1.8 C warmer than the eight readings on the basin floor, although the model has seen them (stations only 2.3, NOAA grid 3.7, PRISM 0.1 colder). Duchesne reads -8.6 C and gets -4.1. Seven of the eight are volunteers.
+- Likely reason (not tested): in winter the station field allows 1.8 C of noise at every station and more at volunteers, and its local part reaches over several hundred km. So it takes a pool of 50 km for noise.
+
+### Next ideas (not tested)
+- A short-range term in the station field, for places in the same closed basin. To be chosen on 2022-2023, with the basin as the hard case.
+- More stations from other networks, maps for more days, and 2026 as the next untouched year.
+
