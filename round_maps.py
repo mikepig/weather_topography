@@ -28,7 +28,6 @@ from scipy.linalg import cho_factor, cho_solve
 import daily
 import evaluate
 import hourly
-import land_cover
 import learn
 import map_land
 import maps
@@ -269,9 +268,12 @@ def hidden_group(job):
     model, out = Model(T, what, "final", k), []
     at = np.flatnonzero(GROUP[STATIONS] == k)  # stations with a map cell
     i = (at[:, None] * len(map_land.SPOTS) + np.arange(len(map_land.SPOTS))).ravel()
+    s, j, land = T.sites, STATIONS[at], station_shape(T)
     for n, d in enumerate(DAYS):
-        v = model.predict(model.day(d), *XY[:, i], SHAPE.iloc[i], NOAA_AT[n][i])[1].reshape(len(at), -1).mean(axis=1)
-        out.append(pd.DataFrame(dict(site=STATIONS[at], day=d, value=v)))
+        fields = model.day(d)
+        v = model.predict(fields, *XY[:, i], SHAPE.iloc[i], NOAA_AT[n][i])[1].reshape(len(at), -1).mean(axis=1)
+        exact = model.predict(fields, s.x.values[j], s.y.values[j], land.iloc[j], T.noaa[d, j])[1]
+        out.append(pd.DataFrame(dict(site=j, day=d, map=v, exact=exact)))
     out = pd.concat(out)
     np.savez_compressed(keep.with_suffix(".tmp.npz"), **{c: out[c].values for c in out})
     keep.with_suffix(".tmp.npz").rename(keep)
@@ -279,7 +281,7 @@ def hidden_group(job):
 
 
 def hidden():
-    """Read the map at hidden stations, on every third day of 2025, next to the prediction for the exact place."""
+    """Read the map at hidden stations, on every third day of 2025, next to the prediction of the same model for the exact place."""
     global T, DAYS, STATIONS, XY, SHAPE, NOAA_AT, GROUP
     T, land = rounds.Table(final=True), Terrain()
     s, (lat, lon, z) = T.sites, maps.cells(land)
@@ -312,48 +314,48 @@ def hidden():
     with get_context("fork").Pool(WORKERS) as pool:
         jobs = list(itertools.product(range(10), WHAT))
         got = pd.concat([part.assign(what=what) for (_, what), part in zip(jobs, pool.map(hidden_group, jobs, chunksize=1))])
-    got = got.pivot(index=["site", "day"], columns="what", values="value").add_prefix("map_").reset_index()
+    got = got.pivot(index=["site", "day"], columns="what", values=["map", "exact"])
+    got.columns = [f"{m}_{w}" for m, w in got.columns]
+    got = got.reset_index()
     p = p.merge(got, on=["site", "day"], validate="1:1")  # without the station that lies outside the map
-    p["map_mean"] = (p.map_high + p.map_low) / 2
+    for m in ("map", "exact"):
+        p[f"{m}_mean"] = (p[f"{m}_high"] + p[f"{m}_low"]) / 2
     p.to_parquet(ROUNDS / "predictions_map.parquet", index=False)
     off = np.abs(z[row[p.site], col[p.site]] - s.z.values[p.site])
     rows = []
     for name, use in (("all", off >= 0), ("cell within 100 m of the station's height", off <= 100), ("more than 100 m", off > 100)):
-        for m, label in (("noaa", "NOAA grid"), (BEST, "v4.9 at the exact place"), ("map", "v4.9 as read from the map")):
+        for m, label in (("noaa", "NOAA grid"), ("exact", f"{BEST} at the exact place"), ("map", f"{BEST} as read from the map")):
             e = {w: p.loc[use, f"{m}_{w}"] - p.loc[use, f"obs_{w}"] for w in ("mean", *WHAT)}
             rows.append(dict(stations=name, model=label, n=int(use.sum()), places=p.site[use].nunique()) | {w: np.sqrt((v.astype(float)**2).mean()) for w, v in e.items()})
     pd.DataFrame(rows).round(3).to_csv(RESULTS / "round_maps_hidden.csv", index=False)
     print(pd.DataFrame(rows).round(3).to_string(index=False))
 
 
-def spots(cells=300):
-    """Compare the average of four places in a map cell (every row and column once), and of one, with the average of all 16."""
-    from concurrent.futures import ThreadPoolExecutor
-    t, land = rounds.Table(final=True), Terrain()
+def spots(cells=1500):
+    """Random map cells: the average of four places (every row and column once), and one place, against the average of all 16."""
+    t, land, files = rounds.Table(final=True), Terrain(), land_files()
     lat, lon, _ = maps.cells(land)
-    rows, cols = np.nonzero(map_land.map_cells(land)[0])
-    pick, coast, count = np.random.default_rng(0).choice(len(rows), int(cells), replace=False), land.coast(), len(map_land.SPOTS)
-    x, y = (v.reshape(count, -1) for v in places(land, lat, lon, rows[pick], cols[pick]))
-
-    def one(n):
-        return map_land.pack(map_land.terrain_at(land, x[:, n], y[:, n], land.pick(coast, x[:, n], y[:, n])), map_land.cover_at(x[:, n], y[:, n], land_cover.SmallReads))
-    one(0)  # compiles the loops before the threads start
-    with ThreadPoolExecutor(8) as pool:
-        got = list(pool.map(one, range(len(pick))))
-    fine = pd.DataFrame(map_land.unpack({k: np.concatenate([g[k] for g in got]) for k in got[0]}))
-    x, y = x.T.ravel(), y.T.ravel()
-    shape = full_shape(t, wide_shape(land, x, y, fine.tile_z.values), fine)
-    days, run = pick_days(t), ("maps", "all") if fields("low", "maps", "all")["valley", 3].exists() else ("final", 0)
+    count, per = len(map_land.SPOTS), [len(np.load(p)["rows"]) for p in files]
+    pick, got, x, y = np.sort(np.random.default_rng(0).choice(sum(per), int(cells), replace=False)), [], [], []
+    for p, first, n in zip(files, np.cumsum([0, *per]), per):
+        k = pick[(pick >= first) & (pick < first + n)] - first
+        if len(k):
+            f = np.load(p)
+            at = (k[:, None] + n * np.arange(count)).ravel()
+            got.append(pd.DataFrame({key: v[at] for key, v in map_land.unpack(f).items()}))
+            for out, v in zip((x, y), places(land, lat, lon, f["rows"][k].astype(int), f["cols"][k].astype(int))):
+                out.append(v.reshape(count, -1).T.ravel())
+    fine, x, y = pd.concat(got, ignore_index=True), np.concatenate(x), np.concatenate(y)
+    shape, days = full_shape(t, wide_shape(land, x, y, fine.tile_z.values), fine), pick_days(t)
     c = daily.local_days(FINAL_TEST, t.days[np.sort(days)])
     four = [map_land.SPOTS.index(k) for k in ((0, 1), (1, 3), (2, 0), (3, 2))]
     for w in WHAT:
-        m = Model(t, w, *run)
+        m = Model(t, w)
         for d in days:
             f = daily.describe(c, t.days[d], x, y, shape.z.values.astype(float))
             v = m.predict(m.day(d), *(np.stack(c.to_xy(x, y)) / 1e3), shape, np.stack([f[k] for k in t.names], axis=1).astype("float32"))[1].reshape(-1, count)
-            e4, e1 = v[:, four].mean(axis=1) - v.mean(axis=1), v[:, map_land.SPOTS.index((1, 1))] - v.mean(axis=1)
-            print(f"{t.days[d].date()} {w}: spread inside a cell {v.std(axis=1).mean():.2f} C | four places: {np.sqrt((e4**2).mean()):.3f} C off, at most {np.abs(e4).max():.2f}"
-                  f" | one place: {np.sqrt((e1**2).mean()):.3f} C off, at most {np.abs(e1).max():.2f}", flush=True)
+            say = lambda e: f"RMSE {np.sqrt((e**2).mean()):.2f}, half within {np.median(np.abs(e)):.2f}, largest {np.abs(e).max():.2f} C"
+            print(f"{t.days[d].date()} {w}: four places: {say(v[:, four].mean(axis=1) - v.mean(axis=1))} | one place: {say(v[:, map_land.SPOTS.index((1, 1))] - v.mean(axis=1))}", flush=True)
 
 
 if __name__ == "__main__":

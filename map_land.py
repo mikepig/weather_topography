@@ -127,7 +127,16 @@ def wrong(land, z, x0, y0):
     lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (np.arange(z.shape[0]) + y0 + .5) / SIZE))))
     at = np.ix_(land.cell(np.full(len(lat), lon[0]), lat)[0], land.cell(lon, np.full(len(lon), lat[0]))[1])
     low, high, sea = (a[at] for a in limits(land))
-    return np.isfinite(z) & ((z < -12000) | (z > high + 300) | (~sea & ((z < low - 300) | (z < -90))))  # the sea floor is allowed near the sea
+    bad = np.isfinite(z) & ((z < -12000) | (z > high + 300) | (~sea & ((z < low - 300) | (z < -90))))  # the sea floor is allowed near the sea
+    # Lone spikes and pits: shorter than 7 pixels (about 200 m) in every direction, more than 100 m high, and twice as high
+    # as the land around them varies. Ridges and canyons are long, and most rock towers stand on slopes, so they stay.
+    flat = np.clip(z, np.where(sea, 0, low - 300), high + 300)
+    lines = [np.ones((1, 7), bool), np.ones((7, 1), bool), np.eye(7, dtype=bool), np.eye(7, dtype=bool)[::-1]]
+    for sign in (1, -1):
+        base = np.max([ndimage.grey_opening(sign * flat, footprint=f, mode="nearest") for f in lines], axis=0)
+        relief = ndimage.maximum_filter(base, 9, mode="nearest") - ndimage.minimum_filter(base, 9, mode="nearest")
+        bad |= np.isfinite(z) & (sign * flat - base > np.maximum(100, 2 * relief))
+    return bad
 
 
 def terrain_at(land, lon, lat, coast_km):

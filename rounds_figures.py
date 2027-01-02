@@ -67,7 +67,7 @@ def versions():
 def round_maps():
     """The hottest day of the West, and the strongest cold pool in the Uinta Basin with its stations."""
     m, t = xr.open_dataset(ROUNDS / "maps.nc"), rounds.Table(final=True)
-    show = {"noaa": "NOAA grid, interpolated", "valley": "Stations only", rounds.BEST: f"This model ({rounds.BEST})", "prism": "PRISM (for comparison)"}
+    show = {"noaa": "NOAA grid, interpolated", "valley": "Station field (step 2)", rounds.BEST: f"This model ({rounds.BEST})", "prism": "PRISM (for comparison)"}
     fig, axes = plt.subplots(2, 4, figsize=(9.6, 5.6), layout="constrained")
     for row, k, (s, n, w, e), where in zip(axes, (1, 0), (AREA, UINTA), ("Western US", "Uinta Basin, Utah")):
         part = m.isel(day=k).sel(lat=slice(s, n), lon=slice(w, e))

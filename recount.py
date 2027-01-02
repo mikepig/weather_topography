@@ -11,7 +11,7 @@ python recount.py months <model>                            error of the daily m
 python recount.py bias <model> <high|low>                  average of predicted minus measured
 python recount.py count <stations|rows|days>
 python recount.py basin <model> <mean|high|low>            Vernal airport, December to February
-python recount.py map <map|v4.9|noaa> <mean|high|low>      hidden stations on every third day: read from the 1-mile map, or at the exact place
+python recount.py map <map|exact|noaa> <mean|high|low>     hidden stations on every third day: read from the 1-mile map, or at the exact place
 python recount.py pool <v4.9|prism|noaa>                   map minus readings as reported, on the basin floor on 30 January 2025
 python recount.py cells                                    cells of the 1-mile map
 """
